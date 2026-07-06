@@ -276,8 +276,24 @@ function RFmapping_core(params)
                 mkdir(save_dir);
             end
             jsonText = jsonencode(unitsSpikeCountsJson);
-            if isRotation
-                jsonFileName = ['rotation_unitsSpikeCounts_', sessionID, '.json'];
+            if isBackgroundMoving
+                if isFineResolution
+                    jsonFileName = ['egocentric_unitsSpikeCounts_', sessionID, '.json'];
+                else
+                    jsonFileName = ['egocentric_30_unitsSpikeCounts_', sessionID, '.json'];
+                end
+            elseif isRotation
+                if isFineResolution
+                    jsonFileName = ['rotation_unitsSpikeCounts_', sessionID, '.json'];
+                else
+                    jsonFileName = ['rotation_30_unitsSpikeCounts_', sessionID, '.json'];
+                end
+            elseif isAllocentricPixelBins
+                if isFineResolution
+                    jsonFileName = ['allocentric_pixelbins_unitsSpikeCounts_', sessionID, '.json'];
+                else
+                    jsonFileName = ['allocentric_pixelbins_30_unitsSpikeCounts_', sessionID, '.json'];
+                end
             else
                 jsonFileName = ['regular_unitsSpikeCounts_', sessionID, '.json'];
             end
