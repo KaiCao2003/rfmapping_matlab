@@ -26,9 +26,9 @@ function RFmapping
     params.sessionList = '3';
 
     % VS time window in seconds, relative to stimulus onset.
-    % Keep this inside the current 95 ms visual stimulus; negative windows
-    % overlap the previous trial response and assign it to the current x/y.
-    params.VSTimeWindow = [0 0.095];
+    % 
+    % params.VSTimeWindow = [0 0.1];
+    params.VSTimeWindow = [-0.1 0.2];
     timeBinWidthMs = 1;
    
 
