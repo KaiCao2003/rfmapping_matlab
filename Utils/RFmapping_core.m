@@ -17,7 +17,20 @@ function RFmapping_core(params)
     
     VSTimeWindow = params.VSTimeWindow;
     nbins = params.nbins;
+    
+    
+
+
+
+    
+    saveinJson = params.saveinjson;
+    
+    %%%%%%%%%%%%%%%%%%%%%
+    % Process something before enter analysis
+    %%%%%%%%%%%%%%%%%%%%%
+
     timeBinWidthMs = diff(VSTimeWindow) * 1000 / nbins;
+
     timeFolder = sprintf('%g_%g_%gms', ...
         VSTimeWindow(1) * 1000, VSTimeWindow(2) * 1000, timeBinWidthMs);
     if onlyReadGoodUnits
@@ -26,10 +39,14 @@ function RFmapping_core(params)
         unitSelectionFolder = 'all';
     end
 
-
     pxPerDeg = screenWidthPix / screenDeg;
     screenCenterDeg = screenDeg / 2;
-
+    
+    if saveinJson
+        fileExtension = '.json';
+    else
+        fileExtension = '.rfmap';
+    end
 
     % Extract stim timing
 
@@ -39,7 +56,7 @@ function RFmapping_core(params)
 
         sessionID = [date, session];
         
-        fprintf('===========================\n')
+        fprintf('===========================\n');
         fprintf('Working on session: %s\n', sessionID);
 
         base_dir = [params.base_dir, date, '/', sessionID, '/'];
@@ -61,7 +78,7 @@ function RFmapping_core(params)
             fprintf('Probe%s\n', probe);
 
             kilosort_folder = [base_dir, 'kilosort/Probe', probe, '/kilosort', session, '/'];
-        
+            % kilosort_folder = [base_dir, 'pipeline/260701/Probe', probe, '/kilosort'];
             clusterKSLabelFile = [kilosort_folder, 'cluster_KSLabel.tsv'];
             clusterGroupFile = [kilosort_folder, 'cluster_group.tsv'];
             spikeClustersFile = [kilosort_folder, 'spike_clusters.npy'];
@@ -158,13 +175,15 @@ function RFmapping_core(params)
                     xPositions = -(x_num - 1) / 2 * SqDeg + (0:x_num - 1) * SqDeg;
                     yPositions = -(y_num - 1) / 2 * SqDeg + (0:y_num - 1) * SqDeg;
                 end
+            
+	    end
 
             x_num = length(xPositions);
             y_num = length(yPositions);
-            end
+          
         
             RFmap = cell(unitNum, 1);
-        
+            
             parfor k = 1:unitNum
                 u = unitPool(k);
                 s = spikeTimes(spikeClusters == u);
@@ -247,9 +266,10 @@ function RFmapping_core(params)
                 end
                 x_num = regularXNum;
 
-                % Correct x num for json to 960
+                % Correct x num for outputfile to 960
                 xPositionsForJson = -total_deg / 2 + SqDeg / 2 + (0:(regularXNum - 1)) * SqDeg;
-
+            else
+                xPositionsForJson = xPositions;
             end
 
             unitsSpikeCounts = zeros(unitNum, y_num, x_num, nbins);
@@ -278,24 +298,24 @@ function RFmapping_core(params)
             jsonText = jsonencode(unitsSpikeCountsJson);
             if isBackgroundMoving
                 if isFineResolution
-                    jsonFileName = ['egocentric_unitsSpikeCounts_', sessionID, '.json'];
+                    jsonFileName = ['egocentric_unitsSpikeCounts_', sessionID, fileExtension];
                 else
-                    jsonFileName = ['egocentric_30_unitsSpikeCounts_', sessionID, '.json'];
+                    jsonFileName = ['egocentric_30_unitsSpikeCounts_', sessionID, fileExtension];
                 end
             elseif isRotation
                 if isFineResolution
-                    jsonFileName = ['rotation_unitsSpikeCounts_', sessionID, '.json'];
+                    jsonFileName = ['rotation_unitsSpikeCounts_', sessionID, fileExtension];
                 else
-                    jsonFileName = ['rotation_30_unitsSpikeCounts_', sessionID, '.json'];
+                    jsonFileName = ['rotation_30_unitsSpikeCounts_', sessionID, fileExtension];
                 end
             elseif isAllocentricPixelBins
                 if isFineResolution
-                    jsonFileName = ['allocentric_pixelbins_unitsSpikeCounts_', sessionID, '.json'];
+                    jsonFileName = ['allocentric_pixelbins_unitsSpikeCounts_', sessionID, fileExtension];
                 else
-                    jsonFileName = ['allocentric_pixelbins_30_unitsSpikeCounts_', sessionID, '.json'];
+                    jsonFileName = ['allocentric_pixelbins_30_unitsSpikeCounts_', sessionID, fileExtension];
                 end
             else
-                jsonFileName = ['regular_unitsSpikeCounts_', sessionID, '.json'];
+                jsonFileName = ['regular_unitsSpikeCounts_', sessionID, fileExtension];
             end
             fid = fopen(fullfile(save_dir, jsonFileName), 'w');
             fprintf(fid, '%s', jsonText);

@@ -1,11 +1,11 @@
 function RFmapping
-
+    
     params.onlyReadGoodUnits = true;
     
     % only ONE true
     params.isBackgroundMoving = false;
     params.isAllocentricPixelBins = false;
-    params.isRotation = false;
+    params.isRotation = true;
     
      % -1: x - offset. Change to +1 to test the opposite sign. 
      % -: Animal nm, BG cw; or animal ccw, bg nm
@@ -20,20 +20,24 @@ function RFmapping
     % Run the python code to get on_list_time.npy and adc_spike_times.npy (not from pipeline)
     % CHANGE BELOW BEFORE EVERY RUN ahhhhh
     
-    params.base_dir = '/mnt/senzailab/Kai/#Recording/m14/';
-    params.date = '260615';
-    params.probelist = 'AB';
-    params.sessionList = '3';
+    is_on = true;
+    is_off = false;
+
+    params.base_dir = '/mnt/senzailab/Kai/#Recording/m19/';
+    params.date = '260820';
+    params.probelist = 'A';
+    params.sessionList = '4';
 
     % VS time window in seconds, relative to stimulus onset.
     % 
-    % params.VSTimeWindow = [0 0.1];
-    params.VSTimeWindow = [-0.1 0.2];
+    % params.VSTimeWindow = [0 0.2];
+    params.VSTimeWindow = [-0.1 0.4];
     timeBinWidthMs = 1;
    
 
     params.total_deg = 360;
-  
+    
+    params.saveinjson = false;
 
 
     % input paras verification
@@ -65,5 +69,16 @@ function RFmapping
     params.screenDeg = 360;
 
     addpath(fullfile(fileparts(mfilename('fullpath')), 'Utils'));
-    RFmapping_core(params);
+
+    if is_on
+        fprintf('----- Working on On RF ----- \n');
+        RFmapping_core(params)
+    end
+    
+    if is_off
+        fprintf('----- Working on Off RF ----- \n');
+        RFmapping_core_off(params);
+    end
+
+
 end
