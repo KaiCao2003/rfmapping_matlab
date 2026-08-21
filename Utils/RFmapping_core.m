@@ -7,12 +7,15 @@ function RFmapping_core(params)
     rotationOffsetSign = params.rotationOffsetSign;
     isFineResolution = params.isFineResolution;
     isUseRealCoordinate = params.isUseRealCoordinate;
+    isVerticalBar = params.isVerticalBar;
+    barBinWidthDeg = params.barBinWidthDeg;
     date = params.date;
     probelist = params.probelist;
     sessionList = params.sessionList;
 
     total_deg = params.total_deg;
     screenWidthPix = params.screenWidthPix;
+    screenHeightPix = params.screenHeightPix;
     screenDeg = params.screenDeg;
     
     VSTimeWindow = params.VSTimeWindow;
@@ -24,6 +27,14 @@ function RFmapping_core(params)
 
     
     saveinJson = params.saveinjson;
+
+    assert(~isVerticalBar || ...
+        ~(isBackgroundMoving || isAllocentricPixelBins || isRotation), ...
+        'Vertical-bar mapping requires regular screen coordinates.');
+    assert(~isVerticalBar || ...
+        (screenWidthPix == 960 && screenHeightPix == 240 && ...
+        screenDeg == 360 && total_deg == screenDeg), ...
+        'Vertical-bar mapping requires a 960 x 240 pixel, 360 degree screen.');
     
     %%%%%%%%%%%%%%%%%%%%%
     % Process something before enter analysis
@@ -68,6 +79,14 @@ function RFmapping_core(params)
         % load([fbasename '_Trials.mat']);
         trials = load(trials_data_mat).trials;
         trials_time = readNPY(trials_mat_adc);
+        barCoverage = [];
+        if isVerticalBar
+            barCoverage = RFmapping_vertical_bar_coverage(trials, trials_time, ...
+                screenWidthPix, screenDeg, barBinWidthDeg);
+            assert(all(barCoverage.onNativePixelTrialCount > 0), ...
+                ['Vertical-bar ON analysis requires white-bar trials that ' ...
+                'cover every horizontal screen pixel.']);
+        end
         if isRotation
             hd_trials = [base_dir, 'data/hd_trials_times.npy'];
             hdOffsetPix = readNPY(hd_trials);
@@ -103,7 +122,7 @@ function RFmapping_core(params)
             VisStim.duration = zeros(pulseNum, 1);
             VisStim.PosX = zeros(pulseNum, 1);
             VisStim.PosY = zeros(pulseNum, 1);
-            VisStim.SquareSize = trials(1).Square_Size;
+            VisStim.SquareSize = zeros(pulseNum, 1);
             VisStim.Lum = zeros(pulseNum, 1);
             
             VisStim.periods = [trials_time(1:pulseNum), trials_time(2:pulseNum+1)];
@@ -127,6 +146,7 @@ function RFmapping_core(params)
                 end
         
                 VisStim.PosY(i) = trials(i).Square_PositionY;
+                VisStim.SquareSize(i) = trials(i).Square_Size;
                 VisStim.Lum(i) = trials(i).Square_Luminance;
         
             end
@@ -149,34 +169,42 @@ function RFmapping_core(params)
             % clu = load([fbasename '.clu.' num2str(elec)]);
             % clu = clu(2:end);
         
-            SqDeg = VisStim.SquareSize;
             xPositions = [];
             yPositions = [];
-            squareWidthPix = SqDeg * pxPerDeg;
-            squareWidthDeg = SqDeg;
-            isPixelByPixelAnalysis = isBackgroundMoving || isRotation || isAllocentricPixelBins;
-            if isBackgroundMoving || isRotation
-        %%%%%egocentric%%%%%
-                xPositions = 0:(screenWidthPix - 1);
-                yPositions = unique(VisStim.PosY);
-            elseif isAllocentricPixelBins
-                allocentricBinNum = round(total_deg * pxPerDeg);
-                xPositions = -total_deg / 2 + (0:(allocentricBinNum - 1)) / pxPerDeg;
-                yPositions = unique(VisStim.PosY);
+            if isVerticalBar
+                SqDeg = barBinWidthDeg;
+                xPositions = barCoverage.xPositionsDeg;
+                yPositions = 0;
+                squareWidthPix = [];
+                squareWidthDeg = [];
+                isPixelByPixelAnalysis = false;
             else
-                actualXPositions = unique(VisStim.PosX).';
-                actualYPositions = unique(VisStim.PosY).';
-                if isUseRealCoordinate
-                    xPositions = actualXPositions;
-                    yPositions = actualYPositions;
+                SqDeg = VisStim.SquareSize(1);
+                squareWidthPix = SqDeg * pxPerDeg;
+                squareWidthDeg = SqDeg;
+                isPixelByPixelAnalysis = isBackgroundMoving || isRotation || isAllocentricPixelBins;
+                if isBackgroundMoving || isRotation
+        %%%%%egocentric%%%%%
+                    xPositions = 0:(screenWidthPix - 1);
+                    yPositions = unique(VisStim.PosY);
+                elseif isAllocentricPixelBins
+                    allocentricBinNum = round(total_deg * pxPerDeg);
+                    xPositions = -total_deg / 2 + (0:(allocentricBinNum - 1)) / pxPerDeg;
+                    yPositions = unique(VisStim.PosY);
                 else
-                    x_num = length(actualXPositions);
-                    y_num = length(actualYPositions);
-                    xPositions = -(x_num - 1) / 2 * SqDeg + (0:x_num - 1) * SqDeg;
-                    yPositions = -(y_num - 1) / 2 * SqDeg + (0:y_num - 1) * SqDeg;
+                    actualXPositions = unique(VisStim.PosX).';
+                    actualYPositions = unique(VisStim.PosY).';
+                    if isUseRealCoordinate
+                        xPositions = actualXPositions;
+                        yPositions = actualYPositions;
+                    else
+                        x_num = length(actualXPositions);
+                        y_num = length(actualYPositions);
+                        xPositions = -(x_num - 1) / 2 * SqDeg + (0:x_num - 1) * SqDeg;
+                        yPositions = -(y_num - 1) / 2 * SqDeg + (0:y_num - 1) * SqDeg;
+                    end
                 end
-            
-	    end
+            end
 
             x_num = length(xPositions);
             y_num = length(yPositions);
@@ -197,7 +225,18 @@ function RFmapping_core(params)
                 % unitRF.OFF.OffSet = zeros(10, 10, 63);
                 % unitRF.OnSetTime = 2:4:98;
                 % unitRF.OffSetTime = 2:4:250;
-        
+
+                if isVerticalBar
+                    trialSpikeCounts = RFmapping_trial_spike_counts(s, ...
+                        barCoverage.trialStartTime, VSTimeWindow, nbins);
+                    nativePixelCounts = ...
+                        barCoverage.onTrialPixelCoverage.' * trialSpikeCounts;
+                    nativePixelMeanCounts = nativePixelCounts ./ ...
+                        barCoverage.onNativePixelTrialCount(:);
+                    binnedMeanCounts = mean(reshape(nativePixelMeanCounts, ...
+                        barCoverage.pixelsPerBin, x_num, nbins), 1);
+                    unitRF.ON.OnSet = reshape(binnedMeanCounts, 1, x_num, nbins);
+                else
                 for x = 1:x_num
         
                     for y = 1:y_num
@@ -248,7 +287,9 @@ function RFmapping_core(params)
                         % end
                     end
         
-                end
+                end % x
+
+                end % isVerticalBar
         
                 RFmap{k} = unitRF;
                 fprintf('done %d out of %d\n', k, unitNum);
@@ -288,6 +329,53 @@ function RFmapping_core(params)
             unitsSpikeCountsJson.timeWindowMs = VSTimeWindow * 1000;
             unitsSpikeCountsJson.timeBinWidthMs = timeBinWidthMs;
             unitsSpikeCountsJson.timeBinEdges = linspace(VSTimeWindow(1), VSTimeWindow(2), nbins + 1);
+            unitsSpikeCountsJson.isVerticalBar = isVerticalBar;
+            if isVerticalBar
+                unitsSpikeCountsJson.stimulusGeometry = 'vertical_bar_full_height';
+                unitsSpikeCountsJson.eventDefinition = ...
+                    'trial_onset_for_each_covering_white_bar';
+                unitsSpikeCountsJson.pixelTimingSource = ...
+                    'on_list_times_trial_onsets_selected_by_renderer_footprint';
+                unitsSpikeCountsJson.responseUnits = ...
+                    'mean_spikes_per_covering_trial_per_time_bin';
+                unitsSpikeCountsJson.responseNormalization = ...
+                    'per_native_pixel_trial_then_equal_pixel_mean';
+                unitsSpikeCountsJson.spatialAggregation = ...
+                    'equal_mean_of_normalized_native_pixels';
+                unitsSpikeCountsJson.barWidthHandling = 'pooled';
+                unitsSpikeCountsJson.mapInterpretation = ...
+                    'coverage_conditioned_not_deconvolved';
+                unitsSpikeCountsJson.barBinWidthDeg = barCoverage.binWidthDeg;
+                unitsSpikeCountsJson.pixelsPerBarBin = barCoverage.pixelsPerBin;
+                unitsSpikeCountsJson.nativePixelWidthDeg = screenDeg / screenWidthPix;
+                unitsSpikeCountsJson.barWidthsDeg = barCoverage.onBarWidthsDeg;
+                unitsSpikeCountsJson.barWidthsPix = barCoverage.onBarWidthsPix;
+                unitsSpikeCountsJson.barWidthTrialCount = ...
+                    barCoverage.onBarWidthTrialCount;
+                unitsSpikeCountsJson.barHeightPix = screenHeightPix;
+                unitsSpikeCountsJson.screenSizePix = [screenWidthPix, screenHeightPix];
+                unitsSpikeCountsJson.screenWidthDeg = screenDeg;
+                unitsSpikeCountsJson.nativePixelTrialCount = ...
+                    barCoverage.onNativePixelTrialCount;
+                unitsSpikeCountsJson.nativePixelExposureSec = ...
+                    barCoverage.onNativePixelExposureSec;
+                unitsSpikeCountsJson.nativePixelExposureDefinition = ...
+                    'sum_of_qualifying_trial_durations';
+                countByBin = permute(reshape( ...
+                    barCoverage.onNativePixelTrialCount, ...
+                    barCoverage.pixelsPerBin, []), [2 1]);
+                exposureByBin = permute(reshape( ...
+                    barCoverage.onNativePixelExposureSec, ...
+                    barCoverage.pixelsPerBin, []), [2 1]);
+                unitsSpikeCountsJson.meanNativePixelTrialCountByBin = ...
+                    reshape(mean(countByBin, 2), 1, []);
+                unitsSpikeCountsJson.nativePixelTrialCountRangeByBin = ...
+                    [min(countByBin, [], 2), max(countByBin, [], 2)];
+                unitsSpikeCountsJson.meanNativePixelExposureSecByBin = ...
+                    reshape(mean(exposureByBin, 2), 1, []);
+                unitsSpikeCountsJson.nativePixelExposureSecRangeByBin = ...
+                    [min(exposureByBin, [], 2), max(exposureByBin, [], 2)];
+            end
             
             % validate the data for json file output
             assert(length(xPositionsForJson) == size(unitsSpikeCounts, 3));
@@ -296,7 +384,11 @@ function RFmapping_core(params)
                 mkdir(save_dir);
             end
             jsonText = jsonencode(unitsSpikeCountsJson);
-            if isBackgroundMoving
+            if isVerticalBar
+                jsonFileName = sprintf( ...
+                    'regular_unitsSpikeCounts_%s_vertical_bar_pooled_bin%gdeg%s', ...
+                    sessionID, barBinWidthDeg, fileExtension);
+            elseif isBackgroundMoving
                 if isFineResolution
                     jsonFileName = ['egocentric_unitsSpikeCounts_', sessionID, fileExtension];
                 else
@@ -322,7 +414,8 @@ function RFmapping_core(params)
             fclose(fid);
 
         
-            if ~isBackgroundMoving && ~isRotation && ~isAllocentricPixelBins && ~isUseRealCoordinate
+            if ~isVerticalBar && ~isBackgroundMoving && ~isRotation && ...
+                    ~isAllocentricPixelBins && ~isUseRealCoordinate
                 totalResponse = 0;
                 for k = 1:unitNum
                     totalResponse = totalResponse + sum(RFmap{k}.ON.OnSet(:));
@@ -331,10 +424,20 @@ function RFmapping_core(params)
                     fprintf('Suggest use the real y instead of precalculated due to the change of y axis by ptb\n');
                 end
             end
+
+        %%%%%egocentric%%%%%
+            SaveRfPatternCsv(RFmap, unitPool, save_dir, total_deg, date, sessionID, ...
+                isBackgroundMoving, isRotation, isAllocentricPixelBins && ~isBackgroundMoving, ...
+                isFineResolution, isVerticalBar, barBinWidthDeg, barCoverage, ...
+                screenWidthPix, screenHeightPix);
+        %%%%%egocentric%%%%%
         
         
            % Gen PDF from here
-            if isBackgroundMoving
+            if isVerticalBar
+                savePdfDir = sprintf('%sregular_vertical_bar_pooled_bin%gdeg', ...
+                    save_dir, barBinWidthDeg);
+            elseif isBackgroundMoving
         %%%%%egocentric%%%%%
                 if isFineResolution
                     savePdfDir = [save_dir, 'egocentric'];
@@ -366,7 +469,7 @@ function RFmapping_core(params)
                 u = unitPool(k);
                 rf = flipud(sum(RFmap{k}.ON.OnSet, 3));
                 [rfRows, rfCols] = size(rf);
-                if isPixelByPixelAnalysis && isFineResolution
+                if isVerticalBar || (isPixelByPixelAnalysis && isFineResolution)
         %%%%%egocentric%%%%%
                     plotHeight = 3;
                     leftWidth = 16;
@@ -397,14 +500,18 @@ function RFmapping_core(params)
                 leftAx.Toolbar.Visible = 'off';
                 colormap gray;
                 colorbar;
-                if isPixelByPixelAnalysis && isFineResolution
+                if isVerticalBar || (isPixelByPixelAnalysis && isFineResolution)
         %%%%%egocentric%%%%%
                     axis tight;
         %%%%%egocentric%%%%%
                 else
                     axis image;
                 end
-                title('ON onset RFmap');
+                if isVerticalBar
+                    title('Bar ON trial-onset RFmap (mean spikes/trial)');
+                else
+                    title('ON onset RFmap');
+                end
                 colorLimits = get(leftAx,'CLim');
         
                 polarAx = axes('Parent',fig,'Units','centimeters','Position',[leftWidth+3.2,1.0,polarSize,polarSize]);
@@ -430,17 +537,17 @@ function RFmapping_core(params)
                 set(polarAx,'CLim',colorLimits);
                 title(polarAx,'Polar RFmap');
         
-                sgtitle(sprintf('Unit %d', u));
+                if isVerticalBar
+                    sgtitle(sprintf('Unit %d | pooled vertical bars | %g deg bins', ...
+                        u, barBinWidthDeg));
+                else
+                    sgtitle(sprintf('Unit %d', u));
+                end
                 unitPdf = fullfile(savePdfDir, sprintf('%03d_unit_%d.pdf', k, u));
                 exportgraphics(fig, unitPdf, 'ContentType', 'image');
                 close(fig);
                 fprintf('pdf done %d out of %d\n', k, unitNum);
             end
-        
-        %%%%%egocentric%%%%%
-            SaveRfPatternCsv(RFmap, unitPool, save_dir, total_deg, date, sessionID, ...
-                isBackgroundMoving, isRotation, isAllocentricPixelBins && ~isBackgroundMoving, isFineResolution);
-        %%%%%egocentric%%%%%
         end
     end
 end
@@ -448,9 +555,15 @@ end
 
 % Build the csv file for python
 
-function SaveRfPatternCsv(RFmap, unitPool, save_dir, total_deg, date, sessionID, isBackgroundMoving, isRotation, isAllocentricPixelBins, isFineResolution)
+function SaveRfPatternCsv(RFmap, unitPool, save_dir, total_deg, date, sessionID, ...
+        isBackgroundMoving, isRotation, isAllocentricPixelBins, isFineResolution, ...
+        isVerticalBar, barBinWidthDeg, barCoverage, screenWidthPix, screenHeightPix)
     
-    if isBackgroundMoving
+    if isVerticalBar
+        csvFile = fullfile(save_dir, sprintf( ...
+            'regular_%s_vertical_bar_pooled_bin%gdeg.csv', ...
+            sessionID, barBinWidthDeg));
+    elseif isBackgroundMoving
         if isFineResolution
             csvFile = fullfile(save_dir, ['egocentric_', sessionID, '.csv']);
         else
@@ -523,6 +636,35 @@ function SaveRfPatternCsv(RFmap, unitPool, save_dir, total_deg, date, sessionID,
     T = table(unit_index, unit_id, row, col, rf_value, theta_start_deg, ...
         theta_end_deg, r_inner, r_outer, rf_rows, rf_cols, total_deg_col, ...
         inner_blank_rows, polar_plot_radius);
+    if isVerticalBar
+        countByBin = permute(reshape(barCoverage.onNativePixelTrialCount, ...
+            barCoverage.pixelsPerBin, []), [2 1]);
+        exposureByBin = permute(reshape(barCoverage.onNativePixelExposureSec, ...
+            barCoverage.pixelsPerBin, []), [2 1]);
+        T.response_units = repmat( ...
+            "mean_spikes_per_covering_trial_in_analysis_window", rowCount, 1);
+        T.event_definition = repmat( ...
+            "trial_onset_for_each_covering_white_bar", rowCount, 1);
+        T.bar_width_handling = repmat("pooled", rowCount, 1);
+        T.pooled_bar_widths_deg = repmat( ...
+            string(mat2str(barCoverage.onBarWidthsDeg)), rowCount, 1);
+        T.pooled_bar_widths_pix = repmat( ...
+            string(mat2str(barCoverage.onBarWidthsPix)), rowCount, 1);
+        T.pooled_bar_width_trial_counts = repmat( ...
+            string(mat2str(barCoverage.onBarWidthTrialCount)), rowCount, 1);
+        T.bar_bin_width_deg = barBinWidthDeg * ones(rowCount, 1);
+        T.bar_height_pix = screenHeightPix * ones(rowCount, 1);
+        T.screen_width_pix = screenWidthPix * ones(rowCount, 1);
+        T.screen_height_pix = screenHeightPix * ones(rowCount, 1);
+        T.mean_native_pixel_trial_count = repmat( ...
+            mean(countByBin, 2), unitNum * rfRows, 1);
+        T.min_native_pixel_trial_count = repmat( ...
+            min(countByBin, [], 2), unitNum * rfRows, 1);
+        T.max_native_pixel_trial_count = repmat( ...
+            max(countByBin, [], 2), unitNum * rfRows, 1);
+        T.mean_native_pixel_exposure_sec = repmat( ...
+            mean(exposureByBin, 2), unitNum * rfRows, 1);
+    end
 %%%%%egocentric%%%%%
     if exist(csvFile, 'file') == 2
         delete(csvFile);

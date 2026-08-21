@@ -6,6 +6,10 @@ function RFmapping_on
     params.isBackgroundMoving = false;
     params.isAllocentricPixelBins = false;
     params.isRotation = false;
+
+    % Stimulus geometry. For vertical bars, set all three coordinate flags above false.
+    params.isVerticalBar = false;
+    params.barBinWidthDeg = 3;
     
      % -1: x - offset. Change to +1 to test the opposite sign. 
      % -: Animal nm, BG cw; or animal ccw, bg nm
@@ -63,6 +67,7 @@ function RFmapping_on
 
     % 360 Screen info, do need to change. 
     params.screenWidthPix = 960;
+    params.screenHeightPix = 240;
     params.screenDeg = 360;
 
     addpath(fullfile(fileparts(mfilename('fullpath')), 'Utils'));
