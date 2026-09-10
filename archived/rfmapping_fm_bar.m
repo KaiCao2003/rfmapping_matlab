@@ -1,19 +1,16 @@
 function rfmapping_fm_bar
     % Run freemoving.ipynb first to generate data/camera_frame_times.npy.
-    % The .mat keeps the legacy Square_* fields. Square_PositionY must be 0;
-    % Square_Size may contain any subset of [3 6 9 12], including 12 only.
-    % Change this session block before each run, matching RFmapping.m.
-    params.base_dir = '/mnt/senzailab/Kai/#Recording/m18/';
-    params.date = '260812';
-    params.session = '2';
+    % The .mat keeps the legacy Square_* fields. Square_PositionY must be 0.
+    params.base_dir = '/mnt/senzailab/Kai/#Recording/m19/';
+    params.date = '260827';
+    params.session = '10';
     params.probe = 'A';
+    params.rigidBodyName = 'hp4';
 
-    % Fixed full-sphere, ON-only free-moving vertical-bar RF parameters.
+    % One-dimensional, ON-only, head-centric vertical-bar RF parameters.
     params.VSTimeWindow = [-0.1 0.4];
     params.timeBinSec = 0.001;
-    params.azimuthEdgesDeg = -180:1:180;
-    params.elevationEdgesDeg = -90:1:90;
-    params.sourceScreenSizePix = [960 240];
+    params.barBinWidthDeg = 3;
 
     sessionSuffix = ['_', params.session];
     sessionID = [params.date, sessionSuffix];
@@ -22,7 +19,7 @@ function rfmapping_fm_bar
     kilosortDir = fullfile(sessionDir, 'kilosort', probeID, ...
         ['kilosort', sessionSuffix]);
 
-    params.calibPath = fullfile(sessionDir, [params.date, '.calib']);
+    params.calibPath = fullfile(sessionDir, '260821.calib');
     params.motiveCsvPath = fullfile(sessionDir, [params.date, '.csv']);
     params.cameraFrameTimesPath = fullfile(sessionDir, 'data', ...
         'camera_frame_times.npy');
@@ -37,10 +34,11 @@ function rfmapping_fm_bar
     timeFolder = sprintf('%g_%g_%gms', ...
         params.VSTimeWindow(1) * 1000, params.VSTimeWindow(2) * 1000, ...
         timeBinWidthMs);
-    outputDir = fullfile(sessionDir, 'data', 'rfmapping_fm_bar', 'good', ...
+    outputDir = fullfile(sessionDir, 'data', 'rfmapping', 'good', ...
         timeFolder, probeID);
-    params.rfmapOutputPath = fullfile(outputDir, ...
-        ['unitsSpikeCounts_', sessionID, '.rfmap']);
+    params.rfmapOutputPath = fullfile(outputDir, sprintf( ...
+        'regular_unitsSpikeCounts_%s_vertical_bar_pooled_bin%gdeg.rfmap', ...
+        sessionID, params.barBinWidthDeg));
 
     fprintf('===========================\n');
     fprintf('Working on free-moving vertical-bar session: %s\n', sessionID);

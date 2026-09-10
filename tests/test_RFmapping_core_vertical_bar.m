@@ -18,29 +18,31 @@ function testVerticalBarCoverageUsesExactPixelsAndTrialTimes(testCase)
     trials = trialSpecsToTrials(trialSpecs);
 
     coverage = RFmapping_vertical_bar_coverage( ...
-        trials, trialBoundaries, 960, 360, 3);
+        trials, trialBoundaries, 960, 360, 3, 1);
 
-    testCase.verifyEqual(coverage.onBarWidthsDeg, [3 6 9 12]);
-    testCase.verifyEqual(coverage.onBarWidthsPix, [8 16 24 32]);
-    testCase.verifyEqual(coverage.onBarWidthTrialCount, [1 1 1 30]);
-    testCase.verifyEmpty(coverage.offBarWidthsDeg);
+    testCase.verifyEqual(coverage.barWidthsDeg, [3 6 9 12]);
+    testCase.verifyEqual(coverage.barWidthsPix, [8 16 24 32]);
+    testCase.verifyEqual(coverage.barWidthTrialCount, [1 1 1 30]);
+    offCoverage = RFmapping_vertical_bar_coverage( ...
+        trials, trialBoundaries, 960, 360, 3, 0);
+    testCase.verifyEmpty(offCoverage.barWidthsDeg);
     testCase.verifyEqual(coverage.pixelsPerBin, 8);
     testCase.verifyEqual(coverage.xPositionsDeg, -178.5:3:178.5);
-    testCase.verifyTrue(issparse(coverage.onTrialPixelCoverage));
+    testCase.verifyTrue(issparse(coverage.trialPixelCoverage));
 
     % The first 12-degree bar covers pixels 1:32. The extra 3-degree bar
     % at the same center covers pixels 13:20 at its own trial onset.
     extraThreeDegreeTrial = 31;
-    testCase.verifyEqual(find(coverage.onTrialPixelCoverage(1, :)), 1:32);
-    testCase.verifyEqual(find(coverage.onTrialPixelCoverage( ...
+    testCase.verifyEqual(find(coverage.trialPixelCoverage(1, :)), 1:32);
+    testCase.verifyEqual(find(coverage.trialPixelCoverage( ...
         extraThreeDegreeTrial, :)), 13:20);
-    testCase.verifyEqual(find(coverage.onTrialPixelCoverage(:, 13)).', ...
+    testCase.verifyEqual(find(coverage.trialPixelCoverage(:, 13)).', ...
         [1 extraThreeDegreeTrial]);
     testCase.verifyEqual(coverage.trialStartTime(extraThreeDegreeTrial), 3.0, ...
         'AbsTol', 1e-12);
-    testCase.verifyEqual(coverage.onNativePixelTrialCount(9:16), ...
+    testCase.verifyEqual(coverage.nativePixelTrialCount(9:16), ...
         [1 1 1 1 2 2 2 2]);
-    testCase.verifyEqual(coverage.onNativePixelExposureSec(9:16), ...
+    testCase.verifyEqual(coverage.nativePixelExposureSec(9:16), ...
         [0.1 0.1 0.1 0.1 0.2 0.2 0.2 0.2], 'AbsTol', 1e-12);
 end
 
@@ -49,7 +51,45 @@ function testTrialSpikeCountsKeepLegacyRightOpenWindow(testCase)
     testCase.verifyEqual(spikeCount, [1 1]);
 end
 
-function testVerticalBarOnNormalizesNativePixelsBeforeThreeDegreeMean(testCase)
+function testSpatialOccupancyUsesEachModesTrialSelection(testCase)
+    regularStim = struct;
+    regularStim.PosX = [0; 0; 2; 0];
+    regularStim.PosY = [0; 1; 0; 0];
+    regularStim.Lum = [1; 1; 1; 0];
+    regularStim.duration = [0.1; 0.2; 0.3; 0.4];
+    regularOnMask = RFmapping_trial_spatial_mask(regularStim, [0 2], [0 1], ...
+        false, false, [], [], 8, 1);
+    regularOffMask = RFmapping_trial_spatial_mask(regularStim, [0 2], [0 1], ...
+        false, false, [], [], 8, 0);
+    regularOn = reshape(regularStim.duration.' * regularOnMask, 2, 2);
+    regularOff = reshape(regularStim.duration.' * regularOffMask, 2, 2);
+    testCase.verifyEqual(regularOn, [0.1 0.3; 0.2 0], 'AbsTol', 1e-12);
+    testCase.verifyEqual(regularOff, [0.4 0; 0 0], 'AbsTol', 1e-12);
+
+    movingStim = struct;
+    movingStim.PosX = [1; 4; 7];
+    movingStim.PosY = zeros(3, 1);
+    movingStim.Lum = ones(3, 1);
+    movingStim.duration = [0.1; 0.2; 0.3];
+    movingMask = RFmapping_trial_spatial_mask(movingStim, 0:7, 0, ...
+        true, false, 2, [], 8, 1);
+    movingOccupancy = movingStim.duration.' * movingMask;
+    testCase.verifyEqual(movingOccupancy, ...
+        [0.1 0.1 0 0.2 0.2 0 0.3 0.3], 'AbsTol', 1e-12);
+
+    allocentricStim = struct;
+    allocentricStim.PosX = [0; 2];
+    allocentricStim.PosY = zeros(2, 1);
+    allocentricStim.Lum = ones(2, 1);
+    allocentricStim.duration = [0.1; 0.2];
+    allocentricMask = RFmapping_trial_spatial_mask( ...
+        allocentricStim, -1:2, 0, false, true, [], 2, 8, 1);
+    allocentricOccupancy = allocentricStim.duration.' * allocentricMask;
+    testCase.verifyEqual(allocentricOccupancy, [0.1 0.1 0.2 0.2], ...
+        'AbsTol', 1e-12);
+end
+
+function testVerticalBarOnStoresSpikeCountsAndOccupancy(testCase)
     fixtureRoot = tempname;
     mkdir(fixtureRoot);
     cleanup = onCleanup(@() cleanupFixture(fixtureRoot));
@@ -74,12 +114,10 @@ function testVerticalBarOnNormalizesNativePixelsBeforeThreeDegreeMean(testCase)
     testCase.verifyTrue(logical(payload.isVerticalBar));
     testCase.verifyEqual(payload.eventDefinition, ...
         'trial_onset_for_each_covering_white_bar');
-    testCase.verifyEqual(payload.responseUnits, ...
-        'mean_spikes_per_covering_trial_per_time_bin');
-    testCase.verifyEqual(payload.responseNormalization, ...
-        'per_native_pixel_trial_then_equal_pixel_mean');
+    testCase.verifyEqual(payload.responseUnits, 'spike_count');
+    testCase.verifyEqual(payload.responseNormalization, 'none');
     testCase.verifyEqual(payload.spatialAggregation, ...
-        'equal_mean_of_normalized_native_pixels');
+        'binary_final_bin_trial_coverage');
     testCase.verifyEqual(payload.barWidthHandling, 'pooled');
     testCase.verifyEqual(double(payload.barWidthsDeg(:).'), [3 6 9 12]);
     testCase.verifyEqual(double(payload.barWidthsPix(:).'), [8 16 24 32]);
@@ -90,13 +128,16 @@ function testVerticalBarOnNormalizesNativePixelsBeforeThreeDegreeMean(testCase)
     testCase.verifyEqual(double(payload.meanNativePixelTrialCountByBin(2)), 1.5);
     testCase.verifyEqual(double(payload.nativePixelTrialCountRangeByBin(2, :)), ...
         [1 2]);
+    testCase.verifyEqual(double(payload.occupancyTimeSecSize(:).'), [1 120]);
+    occupancyTimeSec = double(payload.occupancyTimeSec(:).');
+    testCase.verifyEqual(occupancyTimeSec(1:4), [0.1 0.2 0.2 0.1], ...
+        'AbsTol', 1e-12);
 
     responseSize = double(payload.unitsSpikeCountsSize(:).');
     response = reshape(double(payload.unitsSpikeCounts), responseSize);
-    % Four pixels have 0 spikes / 1 trial; four have 1 spike / 2 trials.
-    % Equal native-pixel averaging gives 0.25, while pool-then-divide gives 1/3.
-    testCase.verifyEqual(response(1, 1, 2, 1), 0.25, 'AbsTol', 1e-12);
-    testCase.verifyEqual(response(1, 1, 3, 1), 0.25, 'AbsTol', 1e-12);
+    % The extra 3-degree trial contributes once to each bin it overlaps.
+    testCase.verifyEqual(response(1, 1, 2, 1), 1);
+    testCase.verifyEqual(response(1, 1, 3, 1), 1);
     csvPath = fullfile(params.outputDirOn, ...
         'regular_synthetic_1_vertical_bar_pooled_bin3deg.csv');
     testCase.verifyEqual(exist(csvPath, 'file'), 2);
@@ -106,8 +147,18 @@ function testVerticalBarOnNormalizesNativePixelsBeforeThreeDegreeMean(testCase)
     testCase.verifyEqual(string(csvTable.pooled_bar_width_trial_counts(1)), ...
         "[1 1 1 30]");
     testCase.verifyEqual(csvTable.bar_height_pix(1), 240);
+    testCase.verifyEqual(csvTable.occupancy_time_sec(2), 0.2, ...
+        'AbsTol', 1e-12);
+    testCase.verifyEqual(string(csvTable.response_units(1)), ...
+        "spike_count_in_analysis_window");
     testCase.verifyEqual(numel(dir(fullfile(params.outputDirOn, ...
         'regular_vertical_bar_pooled_bin3deg', '*.pdf'))), 1);
+
+    params = rmfield(params, ...
+        {'isBackgroundMoving', 'isAllocentricPixelBins', 'rotationOffsetSign'});
+    RFmapping_core_fm(params);
+    testCase.verifyEqual(jsondecode(fileread(outputPath)), payload);
+    testCase.verifyEqual(readtable(csvPath), csvTable);
 
     clear cleanup
 end
@@ -125,7 +176,8 @@ function testVerticalBarOffUsesBlackBarTrialOnsets(testCase)
     params = writeSyntheticSession(fixtureRoot, trialSpecs, ...
         trialBoundaries, spikeTimes, true);
 
-    RFmapping_core_off(params);
+    params.lum = 0;
+    RFmapping_core(params);
 
     outputPath = fullfile(params.outputDirOff, ...
         ['regular_unitsSpikeCounts_synthetic_1_' ...
@@ -134,11 +186,14 @@ function testVerticalBarOffUsesBlackBarTrialOnsets(testCase)
     testCase.verifyEqual(double(payload.unitsSpikeCountsSize(:).'), [1 1 120 2]);
     testCase.verifyEqual(payload.eventDefinition, ...
         'trial_onset_for_each_covering_black_bar');
-    testCase.verifyEqual(payload.responseNormalization, ...
-        'per_native_pixel_trial_then_equal_pixel_mean');
+    testCase.verifyEqual(payload.responseUnits, 'spike_count');
+    testCase.verifyEqual(payload.responseNormalization, 'none');
+    occupancyTimeSec = double(payload.occupancyTimeSec(:).');
+    testCase.verifyEqual(occupancyTimeSec(1:4), [0.1 0.2 0.2 0.1], ...
+        'AbsTol', 1e-12);
     responseSize = double(payload.unitsSpikeCountsSize(:).');
     response = reshape(double(payload.unitsSpikeCounts), responseSize);
-    testCase.verifyEqual(response(1, 1, 2, 1), 0.25, 'AbsTol', 1e-12);
+    testCase.verifyEqual(response(1, 1, 2, 1), 1);
     testCase.verifyEqual(exist(fullfile(params.outputDirOff, ...
         'regular_synthetic_1_vertical_bar_pooled_bin3deg_off.csv'), 'file'), 2);
     testCase.verifyEqual(numel(dir(fullfile(params.outputDirOff, ...
@@ -159,8 +214,9 @@ function testVerticalBarOffRejectsWhiteOnlySession(testCase)
         trialBoundaries, 0.005, true);
 
     didReject = false;
+    params.lum = 0;
     try
-        RFmapping_core_off(params);
+        RFmapping_core(params);
     catch exception
         didReject = true;
         testCase.verifySubstring(exception.message, ...
@@ -188,7 +244,16 @@ function testSquareModesKeepLegacyShapeAndFileNames(testCase)
     payloadOn = jsondecode(fileread(outputPathOn));
     testCase.verifyEqual(double(payloadOn.unitsSpikeCountsSize(:).'), [1 2 2 2]);
     testCase.verifyFalse(logical(payloadOn.isVerticalBar));
-    testCase.verifyFalse(isfield(payloadOn, 'responseNormalization'));
+    testCase.verifyEqual(payloadOn.responseUnits, 'spike_count');
+    testCase.verifyEqual(payloadOn.responseNormalization, 'none');
+    testCase.verifyEqual(double(payloadOn.occupancyTimeSecSize(:).'), [2 2]);
+    testCase.verifyEqual(double(payloadOn.occupancyTimeSec), 0.1 * ones(2), ...
+        'AbsTol', 1e-12);
+
+    paramsFm = rmfield(paramsOn, ...
+        {'isBackgroundMoving', 'isAllocentricPixelBins', 'rotationOffsetSign'});
+    RFmapping_core_fm(paramsFm);
+    testCase.verifyEqual(jsondecode(fileread(outputPathOn)), payloadOn);
 
     fixtureRootOff = tempname;
     mkdir(fixtureRootOff);
@@ -196,16 +261,181 @@ function testSquareModesKeepLegacyShapeAndFileNames(testCase)
     trialSpecsOff = squareTrialSpecs(0);
     paramsOff = writeSyntheticSession(fixtureRootOff, trialSpecsOff, ...
         trialBoundaries, spikeTimes, false);
-    RFmapping_core_off(paramsOff);
+    paramsOff.lum = 0;
+    RFmapping_core(paramsOff);
 
     outputPathOff = fullfile(paramsOff.outputDirOff, ...
         'regular_unitsSpikeCounts_synthetic_1_off.rfmap');
     payloadOff = jsondecode(fileread(outputPathOff));
     testCase.verifyEqual(double(payloadOff.unitsSpikeCountsSize(:).'), [1 2 2 2]);
     testCase.verifyFalse(logical(payloadOff.isVerticalBar));
-    testCase.verifyFalse(isfield(payloadOff, 'responseNormalization'));
+    testCase.verifyEqual(payloadOff.responseUnits, 'spike_count');
+    testCase.verifyEqual(payloadOff.responseNormalization, 'none');
+    testCase.verifyEqual(double(payloadOff.occupancyTimeSecSize(:).'), [2 2]);
+    testCase.verifyEqual(double(payloadOff.occupancyTimeSec), 0.1 * ones(2), ...
+        'AbsTol', 1e-12);
 
     clear cleanupOff cleanupOn
+end
+
+function testLumSelectsTrialsAndNamesOutputs(testCase)
+    lumValues = [1 0 0.5];
+    suffixes = {'', '_off', '_gray'};
+    colors = {'white', 'black', 'gray'};
+    for isVerticalBar = [false true]
+        fixtureRoot = tempname;
+        mkdir(fixtureRoot);
+        cleanup = onCleanup(@() cleanupFixture(fixtureRoot));
+
+        if isVerticalBar
+            trialSpecs = [fullScreenBarTrialSpecs(1), ...
+                fullScreenBarTrialSpecs(0), fullScreenBarTrialSpecs(0.5)];
+            geometrySuffix = '_vertical_bar_pooled_bin3deg';
+            coveredBinCount = 4;
+        else
+            trialSpecs = [squareTrialSpecs(1), squareTrialSpecs(0), ...
+                squareTrialSpecs(0.5)];
+            geometrySuffix = '';
+            coveredBinCount = 1;
+        end
+        trialsPerLum = numel(trialSpecs) / 3;
+        durations = repelem([0.1; 0.2; 0.3], trialsPerLum);
+        trialBoundaries = [0; cumsum(durations)];
+        spikeTimes = [0.005; ...
+            trialBoundaries(trialsPerLum + 1) + [0.004; 0.006]; ...
+            trialBoundaries(2 * trialsPerLum + 1) + [0.003; 0.005; 0.007]];
+        params = writeSyntheticSession(fixtureRoot, trialSpecs, ...
+            trialBoundaries, spikeTimes, isVerticalBar);
+
+        for lumIndex = 1:3
+            params.lum = lumValues(lumIndex);
+            RFmapping_core(params);
+            suffix = suffixes{lumIndex};
+            outputDir = fullfile(fixtureRoot, 'synthetic', 'synthetic_1', ...
+                'data', ['rfmapping', suffix], 'good', '0_20_10ms', 'ProbeA');
+            payload = jsondecode(fileread(fullfile(outputDir, ...
+                ['regular_unitsSpikeCounts_synthetic_1', geometrySuffix, suffix, '.rfmap'])));
+            response = double(payload.unitsSpikeCounts);
+            testCase.verifyEqual(response(1), lumIndex);
+            testCase.verifyEqual(sum(response(:)), lumIndex * coveredBinCount);
+            testCase.verifyEqual(double(payload.occupancyTimeSec(1)), ...
+                lumIndex * 0.1, 'AbsTol', 1e-12);
+            csvTable = readtable(fullfile(outputDir, ...
+                ['regular_synthetic_1', geometrySuffix, suffix, '.csv']));
+            testCase.verifyEqual(sum(csvTable.rf_value), lumIndex * coveredBinCount);
+            testCase.verifyEqual(exist(fullfile(outputDir, ...
+                ['regular', geometrySuffix], ['001_unit_1', suffix, '.pdf']), 'file'), 2);
+            if isVerticalBar
+                eventDefinition = ['trial_onset_for_each_covering_', colors{lumIndex}, '_bar'];
+                testCase.verifyEqual(payload.eventDefinition, eventDefinition);
+                testCase.verifyEqual(string(csvTable.event_definition(1)), string(eventDefinition));
+                testCase.verifyEqual(double(payload.barWidthTrialCount(:).'), [1 1 1 30]);
+            end
+        end
+        clear cleanup
+    end
+end
+
+function testRotationStoresMatchingCoarseBinOccupancy(testCase)
+    fixtureRoot = tempname;
+    mkdir(fixtureRoot);
+    cleanup = onCleanup(@() cleanupFixture(fixtureRoot));
+
+    trialSpecs = [ ...
+        struct('x', -9, 'y', 0, 'size', 6, 'luminance', 1), ...
+        struct('x', -3, 'y', 0, 'size', 6, 'luminance', 1), ...
+        struct('x',  3, 'y', 0, 'size', 6, 'luminance', 1), ...
+        struct('x',  9, 'y', 0, 'size', 6, 'luminance', 1)];
+    trialBoundaries = [0; 0.1; 0.3; 0.6; 1.0];
+    spikeTimes = trialBoundaries(1:end - 1) + 0.005;
+    params = writeSyntheticSession(fixtureRoot, trialSpecs, ...
+        trialBoundaries, spikeTimes, false);
+    params.isRotation = true;
+    params.total_deg = 24;
+    params.screenWidthPix = 24;
+    params.screenDeg = 24;
+    writeNpy(fullfile(fixtureRoot, 'synthetic', 'synthetic_1', ...
+        'data', 'hd_trials_times.npy'), zeros(4, 1), '<f8');
+
+    RFmapping_core(params);
+
+    outputPath = fullfile(params.outputDirOn, ...
+        'rotation_30_unitsSpikeCounts_synthetic_1.rfmap');
+    payload = jsondecode(fileread(outputPath));
+    testCase.verifyEqual(double(payload.unitsSpikeCountsSize(:).'), [1 1 4 2]);
+    testCase.verifyEqual(double(payload.xPositions(:).'), [-9 -3 3 9]);
+    testCase.verifyEqual(double(payload.occupancyTimeSec(:).'), ...
+        [0.1 0.2 0.3 0.4], 'AbsTol', 1e-12);
+    response = reshape(double(payload.unitsSpikeCounts), ...
+        double(payload.unitsSpikeCountsSize(:).'));
+    testCase.verifyEqual(reshape(response(1, 1, :, 1), 1, []), ones(1, 4));
+
+    csvTable = readtable(fullfile(params.outputDirOn, ...
+        'rotation_30_synthetic_1.csv'));
+    testCase.verifyEqual(csvTable.occupancy_time_sec(:).', ...
+        [0.1 0.2 0.3 0.4], 'AbsTol', 1e-12);
+
+    clear cleanup
+end
+
+function testFmRotationPreservesFineAndCoarseCountsAcrossWrap(testCase)
+    fixtureRoot = tempname;
+    mkdir(fixtureRoot);
+    cleanup = onCleanup(@() cleanupFixture(fixtureRoot));
+
+    % The white trial is shifted from pixel 1 to pixel 23. Its four-pixel
+    % footprint wraps across zero; the black trial contributes nothing.
+    trialSpecs = [ ...
+        struct('x', -11, 'y', 0, 'size', 4, 'luminance', 1), ...
+        struct('x', -11, 'y', 0, 'size', 4, 'luminance', 0)];
+    params = writeSyntheticSession(fixtureRoot, trialSpecs, ...
+        [0; 0.1; 0.3], [0.005; 0.105], false);
+    params = rmfield(params, ...
+        {'isBackgroundMoving', 'isAllocentricPixelBins', 'rotationOffsetSign'});
+    params.isRotation = true;
+    params.total_deg = 24;
+    params.screenWidthPix = 24;
+    params.screenDeg = 24;
+    params.sessionList = "1";
+    writeNpy(fullfile(fixtureRoot, 'synthetic', 'synthetic_1', ...
+        'data', 'hd_trials_times.npy'), [2; 2], '<f8');
+
+    params.isFineResolution = true;
+    RFmapping_core_fm(params);
+    finePath = fullfile(params.outputDirOn, ...
+        'rotation_unitsSpikeCounts_synthetic_1.rfmap');
+    fine = jsondecode(fileread(finePath));
+    testCase.verifyEqual(double(fine.unitsSpikeCountsSize(:).'), [1 1 24 2]);
+    testCase.verifyEqual(double(fine.xPositions(:).'), 0:23);
+    fineResponse = reshape(double(fine.unitsSpikeCounts), [24 2]);
+    expectedFine = zeros(24, 2);
+    expectedFine([1 22 23 24], 1) = 1;
+    testCase.verifyEqual(fineResponse, expectedFine);
+    testCase.verifyEqual(double(fine.occupancyTimeSec(:)), ...
+        expectedFine(:, 1) * 0.1, 'AbsTol', 1e-12);
+    fineCsv = readtable(fullfile(params.outputDirOn, ...
+        'rotation_synthetic_1.csv'));
+    testCase.verifyEqual(fineCsv.rf_value, expectedFine(:, 1));
+
+    params.isFineResolution = false;
+    RFmapping_core_fm(params);
+    coarsePath = fullfile(params.outputDirOn, ...
+        'rotation_30_unitsSpikeCounts_synthetic_1.rfmap');
+    coarse = jsondecode(fileread(coarsePath));
+    testCase.verifyEqual(double(coarse.unitsSpikeCountsSize(:).'), [1 1 6 2]);
+    testCase.verifyEqual(double(coarse.xPositions(:).'), -10:4:10);
+    expectedCoarse = [1; 0; 0; 0; 0; 1];
+    testCase.verifyEqual(reshape(double(coarse.unitsSpikeCounts), [6 2]), ...
+        [expectedCoarse zeros(6, 1)]);
+    testCase.verifyEqual(double(coarse.occupancyTimeSec(:)), ...
+        expectedCoarse * 0.1, 'AbsTol', 1e-12);
+    coarseCsv = readtable(fullfile(params.outputDirOn, ...
+        'rotation_30_synthetic_1.csv'));
+    testCase.verifyEqual(coarseCsv.rf_value, expectedCoarse);
+    testCase.verifyEqual(coarseCsv.occupancy_time_sec, ...
+        expectedCoarse * 0.1, 'AbsTol', 1e-12);
+
+    clear cleanup
 end
 
 function specs = fullScreenBarTrialSpecs(luminance)
@@ -268,6 +498,7 @@ function params = writeSyntheticSession(fixtureRoot, trialSpecs, ...
     fprintf(labelFile, 'cluster_id\tKSLabel\n1\tgood\n');
     fclose(labelFile);
 
+    params.lum = 1;
     params.onlyReadGoodUnits = true;
     params.isBackgroundMoving = false;
     params.isAllocentricPixelBins = false;

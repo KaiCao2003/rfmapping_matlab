@@ -1,5 +1,6 @@
-function RFmapping_off
+function RFmapping_on
 
+    params.lum = 1;
     params.onlyReadGoodUnits = true;
     
     % only ONE true
@@ -31,7 +32,7 @@ function RFmapping_off
 
     % VS time window in seconds, relative to stimulus onset.
     % 
-    % params.VSTimeWindow = [0 0.1];
+    % params.VSTimeWindow = [0 0.2];
     params.VSTimeWindow = [-0.1 0.4];
     timeBinWidthMs = 1;
    
@@ -71,5 +72,5 @@ function RFmapping_off
     params.screenDeg = 360;
 
     addpath(fullfile(fileparts(mfilename('fullpath')), 'Utils'));
-    RFmapping_core_off(params);
+    RFmapping_core(params);
 end

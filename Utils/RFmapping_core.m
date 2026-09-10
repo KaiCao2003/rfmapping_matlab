@@ -1,5 +1,4 @@
 function RFmapping_core(params)
-    
     onlyReadGoodUnits = params.onlyReadGoodUnits;
     isBackgroundMoving = params.isBackgroundMoving;
     isAllocentricPixelBins = params.isAllocentricPixelBins;
@@ -12,6 +11,7 @@ function RFmapping_core(params)
     date = params.date;
     probelist = params.probelist;
     sessionList = params.sessionList;
+    lum = params.lum;
 
     total_deg = params.total_deg;
     screenWidthPix = params.screenWidthPix;
@@ -22,9 +22,6 @@ function RFmapping_core(params)
     nbins = params.nbins;
     
     
-
-
-
     
     saveinJson = params.saveinjson;
 
@@ -35,6 +32,21 @@ function RFmapping_core(params)
         (screenWidthPix == 960 && screenHeightPix == 240 && ...
         screenDeg == 360 && total_deg == screenDeg), ...
         'Vertical-bar mapping requires a 960 x 240 pixel, 360 degree screen.');
+
+    
+   if lum == 1
+        lumName = 'ON';
+        lumSuffix = '';
+        barColor = 'white';
+    elseif lum == 0
+        lumName = 'OFF';
+        lumSuffix = '_off';
+        barColor = 'black';
+    elseif lum == 0.5
+        lumName = 'GRAY';
+        lumSuffix = '_gray';
+        barColor = 'gray';
+    end
     
     %%%%%%%%%%%%%%%%%%%%%
     % Process something before enter analysis
@@ -82,10 +94,12 @@ function RFmapping_core(params)
         barCoverage = [];
         if isVerticalBar
             barCoverage = RFmapping_vertical_bar_coverage(trials, trials_time, ...
-                screenWidthPix, screenDeg, barBinWidthDeg);
-            assert(all(barCoverage.onNativePixelTrialCount > 0), ...
-                ['Vertical-bar ON analysis requires white-bar trials that ' ...
-                'cover every horizontal screen pixel.']);
+                screenWidthPix, screenDeg, barBinWidthDeg, lum);
+
+            %%%%%% CHANGE %%%%%%%
+            assert(all(barCoverage.nativePixelTrialCount > 0), ...
+                ['Vertical-bar %s analysis requires %s-bar trials that ' ...
+                'cover every horizontal screen pixel.'], lumName, barColor);
         end
         if isRotation
             hd_trials = [base_dir, 'data/hd_trials_times.npy'];
@@ -102,7 +116,9 @@ function RFmapping_core(params)
             clusterGroupFile = [kilosort_folder, 'cluster_group.tsv'];
             spikeClustersFile = [kilosort_folder, 'spike_clusters.npy'];
             spikeTimesFile = [base_dir, 'data/probe', probe, '/adc_spike_time.npy'];
-            save_dir = [base_dir, 'data/rfmapping/', unitSelectionFolder, '/', timeFolder, '/Probe', probe, '/'];
+
+            %%%%%% CHANGE %%%%%%%
+            save_dir = [base_dir, 'data/rfmapping', lumSuffix, '/', unitSelectionFolder, '/', timeFolder, '/Probe', probe, '/'];
         
             labels = readtable(clusterKSLabelFile, 'FileType', 'text', 'Delimiter', '\t');
             spikeClusters = readNPY(spikeClustersFile);
@@ -208,115 +224,56 @@ function RFmapping_core(params)
 
             x_num = length(xPositions);
             y_num = length(yPositions);
-          
-        
+            if isVerticalBar
+                %%%%%% CHANGE %%%%%%%
+                trialSpatialMask = RFmapping_coarsen_trial_spatial_mask( ...
+                    barCoverage.trialPixelCoverage, 1, screenWidthPix, ...
+                    barCoverage.pixelsPerBin);
+
+                xPositionsForJson = xPositions;
+            else
+                %%%%%% CHANGE %%%%%%%
+                trialSpatialMask = RFmapping_trial_spatial_mask(VisStim, ...
+                    xPositions, yPositions, isBackgroundMoving || isRotation, ...
+                    isAllocentricPixelBins, squareWidthPix, squareWidthDeg, ...
+                    screenWidthPix, lum);
+
+                if isPixelByPixelAnalysis && ~isFineResolution
+                    regularXNum = total_deg / SqDeg;
+                    pixelsPerRegularBin = screenWidthPix / regularXNum;
+                    trialSpatialMask = RFmapping_coarsen_trial_spatial_mask( ...
+                        trialSpatialMask, y_num, x_num, pixelsPerRegularBin);
+                    x_num = regularXNum;
+                    xPositionsForJson = -total_deg / 2 + SqDeg / 2 + ...
+                        (0:(regularXNum - 1)) * SqDeg;
+                else
+                    xPositionsForJson = xPositions;
+                end
+            end
+            occupancyTimeSec = reshape(VisStim.duration.' * trialSpatialMask, ...
+                y_num, x_num);
+
             RFmap = cell(unitNum, 1);
-            
             parfor k = 1:unitNum
                 u = unitPool(k);
                 s = spikeTimes(spikeClusters == u);
-        
+                trialSpikeCounts = RFmapping_trial_spike_counts(s, ...
+                    VisStim.periods(:, 1), VSTimeWindow, nbins);
+                spatialSpikeCounts = full( ...
+                    trialSpatialMask.' * trialSpikeCounts);
                 unitRF = [];
-                % unitRF.ON.OnSet = zeros(30, 7, 25);
-                unitRF.ON.OnSet = zeros(y_num,x_num,nbins);
-        
-                % unitRF.OFF.OnSet = zeros(10, 10, 25);
-                % unitRF.ON.OffSet = zeros(10, 10, 63);
-                % unitRF.OFF.OffSet = zeros(10, 10, 63);
-                % unitRF.OnSetTime = 2:4:98;
-                % unitRF.OffSetTime = 2:4:250;
 
-                if isVerticalBar
-                    trialSpikeCounts = RFmapping_trial_spike_counts(s, ...
-                        barCoverage.trialStartTime, VSTimeWindow, nbins);
-                    nativePixelCounts = ...
-                        barCoverage.onTrialPixelCoverage.' * trialSpikeCounts;
-                    nativePixelMeanCounts = nativePixelCounts ./ ...
-                        barCoverage.onNativePixelTrialCount(:);
-                    binnedMeanCounts = mean(reshape(nativePixelMeanCounts, ...
-                        barCoverage.pixelsPerBin, x_num, nbins), 1);
-                    unitRF.ON.OnSet = reshape(binnedMeanCounts, 1, x_num, nbins);
-                else
-                for x = 1:x_num
-        
-                    for y = 1:y_num
-                        if isBackgroundMoving || isRotation
-        %%%%%egocentric%%%%%
-                            curX = xPositions(x);
-                            curY = yPositions(y);
-                            dx = mod(curX - VisStim.PosX + screenWidthPix / 2, screenWidthPix) - screenWidthPix / 2;
-                            inSquareX = dx >= -squareWidthPix / 2 & dx < squareWidthPix / 2;
-                            IDon = inSquareX & VisStim.PosY == curY & VisStim.Lum == 1;
-        %%%%%360bin%%%%%
-                        elseif isAllocentricPixelBins
-                            curX = xPositions(x);
-                            curY = yPositions(y);
-                            dx = curX - VisStim.PosX;
-                            inSquareX = dx >= -squareWidthDeg / 2 & dx < squareWidthDeg / 2;
-                            IDon = inSquareX & VisStim.PosY == curY & VisStim.Lum == 1;
-                        else
-                            curX = xPositions(x);
-                            curY = yPositions(y);
-                            IDon = VisStim.PosX == curX & VisStim.PosY == curY & VisStim.Lum == 1;
-                        end
-                        % IDoff = VisStim.PosX == curX & VisStim.PosY == curY & VisStim.Lum == 0;
-                        [sync, i] = Sync(s, VisStim.periods(IDon, 1), 'durations', VSTimeWindow);
-                        [hist, ~] = SyncHist(sync, i, 'durations', VSTimeWindow, 'nBins', nbins);
-        
-                        if ~isempty(hist)
-                            unitRF.ON.OnSet(y, x, :) = hist;
-                        end
-        
-                        %
-                        % [sync,i] = Sync(s,VisStim.periods(IDoff,1),'durations', [0 0.1]);
-                        % [hist,~] = SyncHist(sync,i,'durations', [0 0.1],'nBins',25);
-                        % if ~isempty(hist)
-                        %     RFmap{k}.OFF.OnSet(x,y,:) = hist;
-                        % end
-                        %
-                        % [sync,i] = Sync(s,VisStim.periods(IDon,2),'durations', [0 0.252]);
-                        % [hist,~] = SyncHist(sync,i,'durations', [0 0.252],'nBins',63);
-                        % if ~isempty(hist)
-                        %     RFmap{k}.ON.OffSet(x,y,:) = hist;
-                        % end
-                        %
-                        % [sync,i] = Sync(s,VisStim.periods(IDoff,2),'durations', [0 0.252]);
-                        % [hist,~] = SyncHist(sync,i,'durations', [0 0.252],'nBins',63);
-                        % if ~isempty(hist)
-                        %     RFmap{k}.OFF.OffSet(x,y,:) = hist;
-                        % end
-                    end
-        
-                end % x
-
-                end % isVerticalBar
-        
+                %%%%%% CHANGE %%%%%%%
+                unitRF.(lumName).OnSet = reshape(spatialSpikeCounts, ...
+                    y_num, x_num, nbins);
                 RFmap{k} = unitRF;
                 fprintf('done %d out of %d\n', k, unitNum);
-            end
-        
-            if isPixelByPixelAnalysis && ~isFineResolution
-                regularXNum = total_deg / SqDeg;
-                pixelsPerRegularBin = screenWidthPix / regularXNum;
-                for k = 1:unitNum
-                    unitRF = RFmap{k};
-                    unitRF.ON.OnSet = reshape(sum(reshape(unitRF.ON.OnSet, ...
-                        y_num, pixelsPerRegularBin, regularXNum, nbins), 2), ...
-                        y_num, regularXNum, nbins);
-                    RFmap{k} = unitRF;
-                end
-                x_num = regularXNum;
-
-                % Correct x num for outputfile to 960
-                xPositionsForJson = -total_deg / 2 + SqDeg / 2 + (0:(regularXNum - 1)) * SqDeg;
-            else
-                xPositionsForJson = xPositions;
             end
 
             unitsSpikeCounts = zeros(unitNum, y_num, x_num, nbins);
 
             for k = 1:unitNum
-                unitsSpikeCounts(k, :, :, :) = RFmap{k}.ON.OnSet;
+                unitsSpikeCounts(k, :, :, :) = RFmap{k}.(lumName).OnSet;
             end
 
             unitsSpikeCountsJson = struct;
@@ -330,42 +287,46 @@ function RFmapping_core(params)
             unitsSpikeCountsJson.timeBinWidthMs = timeBinWidthMs;
             unitsSpikeCountsJson.timeBinEdges = linspace(VSTimeWindow(1), VSTimeWindow(2), nbins + 1);
             unitsSpikeCountsJson.isVerticalBar = isVerticalBar;
+            unitsSpikeCountsJson.responseUnits = 'spike_count';
+            unitsSpikeCountsJson.responseNormalization = 'none';
+            unitsSpikeCountsJson.spikeCountDefinition = ...
+                'each_qualifying_trial_contributes_once_per_final_spatial_bin';
+            unitsSpikeCountsJson.occupancyTimeSec = occupancyTimeSec;
+            unitsSpikeCountsJson.occupancyTimeSecSize = size(occupancyTimeSec);
+            unitsSpikeCountsJson.occupancyTimeDefinition = ...
+                'sum_of_qualifying_trial_durations_per_final_spatial_bin';
             if isVerticalBar
                 unitsSpikeCountsJson.stimulusGeometry = 'vertical_bar_full_height';
                 unitsSpikeCountsJson.eventDefinition = ...
-                    'trial_onset_for_each_covering_white_bar';
+                    ['trial_onset_for_each_covering_', barColor, '_bar'];
                 unitsSpikeCountsJson.pixelTimingSource = ...
                     'on_list_times_trial_onsets_selected_by_renderer_footprint';
-                unitsSpikeCountsJson.responseUnits = ...
-                    'mean_spikes_per_covering_trial_per_time_bin';
-                unitsSpikeCountsJson.responseNormalization = ...
-                    'per_native_pixel_trial_then_equal_pixel_mean';
                 unitsSpikeCountsJson.spatialAggregation = ...
-                    'equal_mean_of_normalized_native_pixels';
+                    'binary_final_bin_trial_coverage';
                 unitsSpikeCountsJson.barWidthHandling = 'pooled';
                 unitsSpikeCountsJson.mapInterpretation = ...
                     'coverage_conditioned_not_deconvolved';
                 unitsSpikeCountsJson.barBinWidthDeg = barCoverage.binWidthDeg;
                 unitsSpikeCountsJson.pixelsPerBarBin = barCoverage.pixelsPerBin;
                 unitsSpikeCountsJson.nativePixelWidthDeg = screenDeg / screenWidthPix;
-                unitsSpikeCountsJson.barWidthsDeg = barCoverage.onBarWidthsDeg;
-                unitsSpikeCountsJson.barWidthsPix = barCoverage.onBarWidthsPix;
+                unitsSpikeCountsJson.barWidthsDeg = barCoverage.barWidthsDeg;
+                unitsSpikeCountsJson.barWidthsPix = barCoverage.barWidthsPix;
                 unitsSpikeCountsJson.barWidthTrialCount = ...
-                    barCoverage.onBarWidthTrialCount;
+                    barCoverage.barWidthTrialCount;
                 unitsSpikeCountsJson.barHeightPix = screenHeightPix;
                 unitsSpikeCountsJson.screenSizePix = [screenWidthPix, screenHeightPix];
                 unitsSpikeCountsJson.screenWidthDeg = screenDeg;
                 unitsSpikeCountsJson.nativePixelTrialCount = ...
-                    barCoverage.onNativePixelTrialCount;
+                    barCoverage.nativePixelTrialCount;
                 unitsSpikeCountsJson.nativePixelExposureSec = ...
-                    barCoverage.onNativePixelExposureSec;
+                    barCoverage.nativePixelExposureSec;
                 unitsSpikeCountsJson.nativePixelExposureDefinition = ...
                     'sum_of_qualifying_trial_durations';
                 countByBin = permute(reshape( ...
-                    barCoverage.onNativePixelTrialCount, ...
+                    barCoverage.nativePixelTrialCount, ...
                     barCoverage.pixelsPerBin, []), [2 1]);
                 exposureByBin = permute(reshape( ...
-                    barCoverage.onNativePixelExposureSec, ...
+                    barCoverage.nativePixelExposureSec, ...
                     barCoverage.pixelsPerBin, []), [2 1]);
                 unitsSpikeCountsJson.meanNativePixelTrialCountByBin = ...
                     reshape(mean(countByBin, 2), 1, []);
@@ -379,6 +340,7 @@ function RFmapping_core(params)
             
             % validate the data for json file output
             assert(length(xPositionsForJson) == size(unitsSpikeCounts, 3));
+            assert(isequal(size(occupancyTimeSec), [y_num, x_num]));
 
             if exist(save_dir, 'dir') ~= 7
                 mkdir(save_dir);
@@ -386,28 +348,28 @@ function RFmapping_core(params)
             jsonText = jsonencode(unitsSpikeCountsJson);
             if isVerticalBar
                 jsonFileName = sprintf( ...
-                    'regular_unitsSpikeCounts_%s_vertical_bar_pooled_bin%gdeg%s', ...
-                    sessionID, barBinWidthDeg, fileExtension);
+                    'regular_unitsSpikeCounts_%s_vertical_bar_pooled_bin%gdeg%s%s', ...
+                    sessionID, barBinWidthDeg, lumSuffix, fileExtension);
             elseif isBackgroundMoving
                 if isFineResolution
-                    jsonFileName = ['egocentric_unitsSpikeCounts_', sessionID, fileExtension];
+                    jsonFileName = ['egocentric_unitsSpikeCounts_', sessionID, lumSuffix, fileExtension];
                 else
-                    jsonFileName = ['egocentric_30_unitsSpikeCounts_', sessionID, fileExtension];
+                    jsonFileName = ['egocentric_30_unitsSpikeCounts_', sessionID, lumSuffix, fileExtension];
                 end
             elseif isRotation
                 if isFineResolution
-                    jsonFileName = ['rotation_unitsSpikeCounts_', sessionID, fileExtension];
+                    jsonFileName = ['rotation_unitsSpikeCounts_', sessionID, lumSuffix, fileExtension];
                 else
-                    jsonFileName = ['rotation_30_unitsSpikeCounts_', sessionID, fileExtension];
+                    jsonFileName = ['rotation_30_unitsSpikeCounts_', sessionID, lumSuffix, fileExtension];
                 end
             elseif isAllocentricPixelBins
                 if isFineResolution
-                    jsonFileName = ['allocentric_pixelbins_unitsSpikeCounts_', sessionID, fileExtension];
+                    jsonFileName = ['allocentric_pixelbins_unitsSpikeCounts_', sessionID, lumSuffix, fileExtension];
                 else
-                    jsonFileName = ['allocentric_pixelbins_30_unitsSpikeCounts_', sessionID, fileExtension];
+                    jsonFileName = ['allocentric_pixelbins_30_unitsSpikeCounts_', sessionID, lumSuffix, fileExtension];
                 end
             else
-                jsonFileName = ['regular_unitsSpikeCounts_', sessionID, fileExtension];
+                jsonFileName = ['regular_unitsSpikeCounts_', sessionID, lumSuffix, fileExtension];
             end
             fid = fopen(fullfile(save_dir, jsonFileName), 'w');
             fprintf(fid, '%s', jsonText);
@@ -418,7 +380,7 @@ function RFmapping_core(params)
                     ~isAllocentricPixelBins && ~isUseRealCoordinate
                 totalResponse = 0;
                 for k = 1:unitNum
-                    totalResponse = totalResponse + sum(RFmap{k}.ON.OnSet(:));
+                    totalResponse = totalResponse + sum(RFmap{k}.(lumName).OnSet(:));
                 end
                 if totalResponse == 0
                     fprintf('Suggest use the real y instead of precalculated due to the change of y axis by ptb\n');
@@ -429,7 +391,8 @@ function RFmapping_core(params)
             SaveRfPatternCsv(RFmap, unitPool, save_dir, total_deg, date, sessionID, ...
                 isBackgroundMoving, isRotation, isAllocentricPixelBins && ~isBackgroundMoving, ...
                 isFineResolution, isVerticalBar, barBinWidthDeg, barCoverage, ...
-                screenWidthPix, screenHeightPix);
+                screenWidthPix, screenHeightPix, occupancyTimeSec, ...
+                lumName, lumSuffix, barColor);
         %%%%%egocentric%%%%%
         
         
@@ -467,7 +430,7 @@ function RFmapping_core(params)
             parfor k = 1:unitNum
 
                 u = unitPool(k);
-                rf = flipud(sum(RFmap{k}.ON.OnSet, 3));
+                rf = flipud(sum(RFmap{k}.(lumName).OnSet, 3));
                 [rfRows, rfCols] = size(rf);
                 if isVerticalBar || (isPixelByPixelAnalysis && isFineResolution)
         %%%%%egocentric%%%%%
@@ -508,9 +471,9 @@ function RFmapping_core(params)
                     axis image;
                 end
                 if isVerticalBar
-                    title('Bar ON trial-onset RFmap (mean spikes/trial)');
+                    title(['Bar ', lumName, ' trial-onset RFmap (spike count)']);
                 else
-                    title('ON onset RFmap');
+                    title([lumName, ' onset RFmap']);
                 end
                 colorLimits = get(leftAx,'CLim');
         
@@ -543,7 +506,7 @@ function RFmapping_core(params)
                 else
                     sgtitle(sprintf('Unit %d', u));
                 end
-                unitPdf = fullfile(savePdfDir, sprintf('%03d_unit_%d.pdf', k, u));
+                unitPdf = fullfile(savePdfDir, sprintf('%03d_unit_%d%s.pdf', k, u, lumSuffix));
                 exportgraphics(fig, unitPdf, 'ContentType', 'image');
                 close(fig);
                 fprintf('pdf done %d out of %d\n', k, unitNum);
@@ -557,32 +520,33 @@ end
 
 function SaveRfPatternCsv(RFmap, unitPool, save_dir, total_deg, date, sessionID, ...
         isBackgroundMoving, isRotation, isAllocentricPixelBins, isFineResolution, ...
-        isVerticalBar, barBinWidthDeg, barCoverage, screenWidthPix, screenHeightPix)
+        isVerticalBar, barBinWidthDeg, barCoverage, screenWidthPix, screenHeightPix, ...
+        occupancyTimeSec, lumName, lumSuffix, barColor)
     
     if isVerticalBar
         csvFile = fullfile(save_dir, sprintf( ...
-            'regular_%s_vertical_bar_pooled_bin%gdeg.csv', ...
-            sessionID, barBinWidthDeg));
+            'regular_%s_vertical_bar_pooled_bin%gdeg%s.csv', ...
+            sessionID, barBinWidthDeg, lumSuffix));
     elseif isBackgroundMoving
         if isFineResolution
-            csvFile = fullfile(save_dir, ['egocentric_', sessionID, '.csv']);
+            csvFile = fullfile(save_dir, ['egocentric_', sessionID, lumSuffix, '.csv']);
         else
-            csvFile = fullfile(save_dir, ['egocentric_30_', sessionID, '.csv']);
+            csvFile = fullfile(save_dir, ['egocentric_30_', sessionID, lumSuffix, '.csv']);
         end
     elseif isRotation
         if isFineResolution
-            csvFile = fullfile(save_dir, ['rotation_', sessionID, '.csv']);
+            csvFile = fullfile(save_dir, ['rotation_', sessionID, lumSuffix, '.csv']);
         else
-            csvFile = fullfile(save_dir, ['rotation_30_', sessionID, '.csv']);
+            csvFile = fullfile(save_dir, ['rotation_30_', sessionID, lumSuffix, '.csv']);
         end
     elseif isAllocentricPixelBins
         if isFineResolution
-            csvFile = fullfile(save_dir, ['allocentric_pixelbins_', sessionID, '.csv']);
+            csvFile = fullfile(save_dir, ['allocentric_pixelbins_', sessionID, lumSuffix, '.csv']);
         else
-            csvFile = fullfile(save_dir, ['allocentric_pixelbins_30_', sessionID, '.csv']);
+            csvFile = fullfile(save_dir, ['allocentric_pixelbins_30_', sessionID, lumSuffix, '.csv']);
         end
     else
-        csvFile = fullfile(save_dir, ['regular_', sessionID, '.csv']);
+        csvFile = fullfile(save_dir, ['regular_', sessionID, lumSuffix, '.csv']);
     end
     csvDir = fileparts(csvFile);
     if exist(csvDir, 'dir') ~= 7
@@ -592,7 +556,8 @@ function SaveRfPatternCsv(RFmap, unitPool, save_dir, total_deg, date, sessionID,
     innerBlankRows = 4;
     polarPadRows = 1;
     unitNum = length(unitPool);
-    sampleRf = flipud(sum(RFmap{1}.ON.OnSet, 3));
+    sampleRf = flipud(sum(RFmap{1}.(lumName).OnSet, 3));
+    occupancyMap = flipud(occupancyTimeSec);
     [rfRows, rfCols] = size(sampleRf);
     rowCount = unitNum * rfRows * rfCols;
 
@@ -601,6 +566,7 @@ function SaveRfPatternCsv(RFmap, unitPool, save_dir, total_deg, date, sessionID,
     row = zeros(rowCount, 1);
     col = zeros(rowCount, 1);
     rf_value = zeros(rowCount, 1);
+    occupancy_time_sec = zeros(rowCount, 1);
     theta_start_deg = zeros(rowCount, 1);
     theta_end_deg = zeros(rowCount, 1);
     r_inner = zeros(rowCount, 1);
@@ -616,7 +582,7 @@ function SaveRfPatternCsv(RFmap, unitPool, save_dir, total_deg, date, sessionID,
 
     idx = 1;
     for k = 1:unitNum
-        rf = flipud(sum(RFmap{k}.ON.OnSet, 3));
+        rf = flipud(sum(RFmap{k}.(lumName).OnSet, 3));
         for rr = 1:rfRows
             for cc = 1:rfCols
                 unit_index(idx) = k;
@@ -624,6 +590,7 @@ function SaveRfPatternCsv(RFmap, unitPool, save_dir, total_deg, date, sessionID,
                 row(idx) = rr;
                 col(idx) = cc;
                 rf_value(idx) = rf(rr, cc);
+                occupancy_time_sec(idx) = occupancyMap(rr, cc);
                 theta_start_deg(idx) = thetaEdges(cc);
                 theta_end_deg(idx) = thetaEdges(cc + 1);
                 r_inner(idx) = rEdges(rr);
@@ -633,25 +600,25 @@ function SaveRfPatternCsv(RFmap, unitPool, save_dir, total_deg, date, sessionID,
         end
     end
 
-    T = table(unit_index, unit_id, row, col, rf_value, theta_start_deg, ...
-        theta_end_deg, r_inner, r_outer, rf_rows, rf_cols, total_deg_col, ...
-        inner_blank_rows, polar_plot_radius);
+    T = table(unit_index, unit_id, row, col, rf_value, ...
+        occupancy_time_sec, theta_start_deg, theta_end_deg, r_inner, ...
+        r_outer, rf_rows, rf_cols, total_deg_col, inner_blank_rows, ...
+        polar_plot_radius);
+    T.response_units = repmat("spike_count_in_analysis_window", rowCount, 1);
     if isVerticalBar
-        countByBin = permute(reshape(barCoverage.onNativePixelTrialCount, ...
+        countByBin = permute(reshape(barCoverage.nativePixelTrialCount, ...
             barCoverage.pixelsPerBin, []), [2 1]);
-        exposureByBin = permute(reshape(barCoverage.onNativePixelExposureSec, ...
+        exposureByBin = permute(reshape(barCoverage.nativePixelExposureSec, ...
             barCoverage.pixelsPerBin, []), [2 1]);
-        T.response_units = repmat( ...
-            "mean_spikes_per_covering_trial_in_analysis_window", rowCount, 1);
         T.event_definition = repmat( ...
-            "trial_onset_for_each_covering_white_bar", rowCount, 1);
+            "trial_onset_for_each_covering_" + barColor + "_bar", rowCount, 1);
         T.bar_width_handling = repmat("pooled", rowCount, 1);
         T.pooled_bar_widths_deg = repmat( ...
-            string(mat2str(barCoverage.onBarWidthsDeg)), rowCount, 1);
+            string(mat2str(barCoverage.barWidthsDeg)), rowCount, 1);
         T.pooled_bar_widths_pix = repmat( ...
-            string(mat2str(barCoverage.onBarWidthsPix)), rowCount, 1);
+            string(mat2str(barCoverage.barWidthsPix)), rowCount, 1);
         T.pooled_bar_width_trial_counts = repmat( ...
-            string(mat2str(barCoverage.onBarWidthTrialCount)), rowCount, 1);
+            string(mat2str(barCoverage.barWidthTrialCount)), rowCount, 1);
         T.bar_bin_width_deg = barBinWidthDeg * ones(rowCount, 1);
         T.bar_height_pix = screenHeightPix * ones(rowCount, 1);
         T.screen_width_pix = screenWidthPix * ones(rowCount, 1);

@@ -1,5 +1,6 @@
-function RFmapping_on
+function RFmapping_off
 
+    params.lum = 0;
     params.onlyReadGoodUnits = true;
     
     % only ONE true
@@ -31,7 +32,7 @@ function RFmapping_on
 
     % VS time window in seconds, relative to stimulus onset.
     % 
-    % params.VSTimeWindow = [0 0.2];
+    % params.VSTimeWindow = [0 0.1];
     params.VSTimeWindow = [-0.1 0.4];
     timeBinWidthMs = 1;
    
