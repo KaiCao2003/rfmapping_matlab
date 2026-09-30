@@ -120,11 +120,10 @@ function RFmapping_core_fm(params)
             spikeTimesFile = [base_dir, 'data/probe', probe, '/adc_spike_time.npy'];
             save_dir = [base_dir, 'data/rfmapping/', unitSelectionFolder, '/', timeFolder, '/Probe', probe, '/'];
 
-            labels = readtable(clusterKSLabelFile, 'FileType', 'text', 'Delimiter', '\t');
-            spikeClusters = readNPY(spikeClustersFile);
-            spikeTimes = readNPY(spikeTimesFile);
+            [spikeTimes, spikeClusters, clusterIds, clusterKSLabels] = ReadSpikeData( ...
+                spikeTimesFile, spikeClustersFile, clusterKSLabelFile);
 
-            goodUnits = labels.cluster_id(strcmp(labels.KSLabel, 'good'));
+            goodUnits = clusterIds(strcmp(clusterKSLabels, 'good'));
 
             unitPool = unique(spikeClusters);
             if onlyReadGoodUnits
@@ -156,17 +155,11 @@ function RFmapping_core_fm(params)
             unitsSpikeCountsJson.xPositions = xPositionsForJson;
             unitsSpikeCountsJson.yPositions = yPositions;
             unitsSpikeCountsJson.VSTimeWindow = VSTimeWindow;
-            unitsSpikeCountsJson.timeWindowMs = VSTimeWindow * 1000;
             unitsSpikeCountsJson.timeBinWidthMs = timeBinWidthMs;
             unitsSpikeCountsJson.timeBinEdges = linspace(VSTimeWindow(1), VSTimeWindow(2), nbins + 1);
             unitsSpikeCountsJson.responseUnits = 'spike_count';
             unitsSpikeCountsJson.responseNormalization = 'none';
-            unitsSpikeCountsJson.spikeCountDefinition = ...
-                'each_qualifying_trial_contributes_once_per_final_spatial_bin';
             unitsSpikeCountsJson.occupancyTimeSec = occupancyTimeSec;
-            unitsSpikeCountsJson.occupancyTimeSecSize = size(occupancyTimeSec);
-            unitsSpikeCountsJson.occupancyTimeDefinition = ...
-                'sum_of_qualifying_trial_durations_per_final_spatial_bin';
 
             % validate the data for json file output
             assert(length(xPositionsForJson) == size(unitsSpikeCounts, 3));

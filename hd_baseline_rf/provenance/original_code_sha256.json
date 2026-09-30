@@ -1,0 +1,102 @@
+[
+  {
+    "path": "/Volumes/ssd4.1/Matlab/RFmapping_fm.m",
+    "sha256": "e2f435e623b42b4bed14419776293a33f82efeea1c59757d4cce62bd2ff5c476"
+  },
+  {
+    "path": "/Volumes/ssd4.1/Matlab/RFmapping.m",
+    "sha256": "eacf8dd9740a523bf747d61674d758aff7bc3eb4097fb556c239ff4197517b7a"
+  },
+  {
+    "path": "/Volumes/ssd4.1/Matlab/plot_bar_width_peak_firing_rate.m",
+    "sha256": "dafc8cc7223cf0b4b48ae446fbee3b8b9c2cf7252ef3f22bbca7de640fac1a6b"
+  },
+  {
+    "path": "/Volumes/ssd4.1/Matlab/Utils/bearing.m",
+    "sha256": "7709a80e70b709bb329ebb6815fcc718725cc2fe09dc126f775be19d11db9fed"
+  },
+  {
+    "path": "/Volumes/ssd4.1/Matlab/Utils/RFmapping_coarsen_trial_spatial_mask.m",
+    "sha256": "3104d009345c8e7cdc1fdbb1c9f4420ac43e9dfe8d1d64922b5cc5a1b123704a"
+  },
+  {
+    "path": "/Volumes/ssd4.1/Matlab/Utils/readNPY.m",
+    "sha256": "67d5b2ee04ef7480373d0aa9098919e17db09778c6cefd94f571f4306aee4934"
+  },
+  {
+    "path": "/Volumes/ssd4.1/Matlab/Utils/SaveRfPatternPdf.m",
+    "sha256": "4325834488fcce605fe05a55210a80f404bb6453bbad92c69a6e1406647c24f9"
+  },
+  {
+    "path": "/Volumes/ssd4.1/Matlab/Utils/ReadSpikeData.m",
+    "sha256": "b318b9fb8f2c71147732388695e6081082b88805673e75943de02c43c255e740"
+  },
+  {
+    "path": "/Volumes/ssd4.1/Matlab/Utils/RFmapping_trial_spike_counts.m",
+    "sha256": "52ae714656475f3dce91f7de35553888ea2996eaaa28462168102c41d9e7d6be"
+  },
+  {
+    "path": "/Volumes/ssd4.1/Matlab/Utils/RFmapping_core_fm.m",
+    "sha256": "cfd588809d38825af95b27dd9292bf7094d1792ddb64d938df2590f12061114c"
+  },
+  {
+    "path": "/Volumes/ssd4.1/Matlab/Utils/RFmapping_trial_spatial_mask.m",
+    "sha256": "e1bc24cab0159d35fd72f46ba63365d2b6eba2cae544c354bbd9bb26865db18a"
+  },
+  {
+    "path": "/Volumes/ssd4.1/Matlab/Utils/RFmapping_core.m",
+    "sha256": "73a2d87246210d1c78f130de3e277b91ceefd736427426fc490a3119606c1072"
+  },
+  {
+    "path": "/Volumes/ssd4.1/Matlab/Utils/RFmapping_vertical_bar_coverage.m",
+    "sha256": "6fe1a3114d6e0a5a235e01a6b89363fc31c3d0a8249ac544cb807356692d5f0f"
+  },
+  {
+    "path": "/Volumes/ssd4.1/Matlab/Utils/SaveRfPatternCsv.m",
+    "sha256": "cbbea04c925fcc38256353e9ddcbde062b4109835879188a637c061f089d5b47"
+  },
+  {
+    "path": "/Volumes/ssd4.1/Matlab/Utils/LoadBinary.m",
+    "sha256": "850368d360b0bc10ba61152050410019217bb9edc72213f5e765aee9fdb35db9"
+  },
+  {
+    "path": "/Volumes/ssd4.1/Matlab/Utils/readJson.m",
+    "sha256": "0ee23c6efc962ffebecb7e6b014200b4775ac84361bd1575b5ef4fd2f4183d46"
+  },
+  {
+    "path": "/Users/vxf1610/Developer/rfmapping_gui/python/rfmapping_gui.py",
+    "sha256": "59f54d3d2583dda8e2abb4f1b41f0b719a49bfe54a40bdaad260242134a185a1"
+  },
+  {
+    "path": "/Users/vxf1610/Developer/rfmapping_gui/python/rfmapping_fm_gui.py",
+    "sha256": "0aa482d22143bbba3ca28c02778e9a718629f75c10b4979590f0aae3b3a2e826"
+  },
+  {
+    "path": "/Users/vxf1610/Developer/rfmapping_gui/python/rfmapping_viewer/waveform.py",
+    "sha256": "2a8041ab04ef1eca745209a65d3c4b38d3be190c26dd86c73ba80704e2be9542"
+  },
+  {
+    "path": "/Users/vxf1610/Developer/rfmapping_gui/python/rfmapping_viewer/figure_export.py",
+    "sha256": "87a3e2d3cfbfd00df9a17fc823c01850407d7e6247ad0b63eb3b8a5bcab9611c"
+  },
+  {
+    "path": "/Users/vxf1610/Developer/rfmapping_gui/python/rfmapping_viewer/__init__.py",
+    "sha256": "67786260a73293b25df656505c9e9fd33eb3265c058c9faf7d84fad1f0831a70"
+  },
+  {
+    "path": "/Users/vxf1610/Developer/rfmapping_gui/python/rfmapping_viewer/rf_loading.py",
+    "sha256": "3d223cb6656e9e3c4e430f12ea39bc38936daeda8dd22859c4aa7cfeed5cadcf"
+  },
+  {
+    "path": "/Users/vxf1610/Developer/rfmapping_gui/python/rfmapping_viewer/hd_tuning.py",
+    "sha256": "6b1ad8685f174b9dc81edad78ef8d2cf25fc9a2cc59e8170594c57eb5bbc4f48"
+  },
+  {
+    "path": "/Users/vxf1610/Developer/rfmapping_gui/python/rfmapping_viewer/rf_dataset.py",
+    "sha256": "f91590849a0f190cfdf04ce7369eead07af34b3d19c645710de032fc7f0c8103"
+  },
+  {
+    "path": "/Users/vxf1610/Developer/rfmapping_gui/python/rfmapping_viewer/fm_dataset.py",
+    "sha256": "ade206c0b611722bf3f96aa05c1413c67d922c0a2e6be610c3c5172597d4e954"
+  }
+]

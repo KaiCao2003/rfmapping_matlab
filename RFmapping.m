@@ -1,6 +1,20 @@
 function RFmapping
+    % RF files use indexed, compressed NPZ storage with a .rfmap extension.
     
     params.onlyReadGoodUnits = true;
+
+    % Run the shared Python RF detector once for each generated map.
+    params.runRfDetection = true;
+    params.rfPythonExecutable = '/home/kai/.virtualenvs/rfmapping/bin/python';
+    params.rfPythonScript = '/home/kai/Developer/rfmapping/locate_rf.py';
+    params.rfTimeRange = [0 0.2];
+    params.maxMissingBins = 2;
+    params.maxZeroBins = 2;
+    params.clusterFormingZ2d = 1.8;
+    params.clusterFormingZ1d = 1;
+    params.dropBins = 2;
+    params.rfWrapX = true;
+    params.rfCollapseFrom2d = false;
     
     % only ONE true
     params.isBackgroundMoving = false;
@@ -19,13 +33,13 @@ function RFmapping
     % CHANGE BELOW BEFORE EVERY RUN ahhhhh
     
     is_on = true;
-    is_off = true;
+    is_off = false;
 
-    params.base_dir = '/mnt/senzailab/Kai/#Recording/m19/';
-    params.date = '260831';
-    params.probelist = 'A';
+    params.base_dir = '/mnt/senzailab/Kai/#Recording/m15/';
+    params.date = '260630';
+    params.probelist = 'AB';
 
-    params.sessionList = '1';
+    params.sessionList = '3';
 
     % VS time window in seconds, relative to stimulus onset.
     % 
@@ -36,9 +50,6 @@ function RFmapping
 
     params.total_deg = 360;
     
-    params.saveinjson = false;
-
-
     % input paras verification
     assert(sum([params.isBackgroundMoving, params.isAllocentricPixelBins, params.isRotation]) <= 1, ...
     'No more than one of the flags can be true');

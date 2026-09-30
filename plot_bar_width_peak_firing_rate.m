@@ -6,8 +6,8 @@ clear
 clc
 close all
 
-baseDir = '/Volumes/SenzaiLab/Kai/#Recording/m19/';
-date = '260827';
+baseDir = '/Volumes/SenzaiLab/Kai/#Recording/m20/';
+date = '260921';
 session = '3';
 probe = 'A';
 

@@ -20,10 +20,6 @@ function RFmapping_core(params)
     
     VSTimeWindow = params.VSTimeWindow;
     nbins = params.nbins;
-    
-    
-    
-    saveinJson = params.saveinjson;
 
     assert(~isVerticalBar || ...
         ~(isBackgroundMoving || isAllocentricPixelBins || isRotation), ...
@@ -65,11 +61,7 @@ function RFmapping_core(params)
     pxPerDeg = screenWidthPix / screenDeg;
     screenCenterDeg = screenDeg / 2;
     
-    if saveinJson
-        fileExtension = '.json';
-    else
-        fileExtension = '.rfmap';
-    end
+    fileExtension = '.rfmap';
 
     % Extract stim timing
 
@@ -174,7 +166,7 @@ function RFmapping_core(params)
             
             unitPool = unique(spikeClusters);
             if onlyReadGoodUnits
-                unitPool = intersect(unique(spikeClusters), goodUnits);
+                unitPool = intersect(unitPool, goodUnits);
             end
         
             unitNum = size(unitPool, 1);
@@ -229,7 +221,7 @@ function RFmapping_core(params)
                     barCoverage.trialPixelCoverage, 1, screenWidthPix, ...
                     barCoverage.pixelsPerBin);
 
-                xPositionsForJson = xPositions;
+                xPositionsForFile = xPositions;
             else
                 %%%%%% CHANGE %%%%%%%
                 trialSpatialMask = RFmapping_trial_spatial_mask(VisStim, ...
@@ -243,19 +235,19 @@ function RFmapping_core(params)
                     trialSpatialMask = RFmapping_coarsen_trial_spatial_mask( ...
                         trialSpatialMask, y_num, x_num, pixelsPerRegularBin);
                     x_num = regularXNum;
-                    xPositionsForJson = -total_deg / 2 + SqDeg / 2 + ...
+                    xPositionsForFile = -total_deg / 2 + SqDeg / 2 + ...
                         (0:(regularXNum - 1)) * SqDeg;
                 else
-                    xPositionsForJson = xPositions;
+                    xPositionsForFile = xPositions;
                 end
             end
             occupancyTimeSec = reshape(VisStim.duration.' * trialSpatialMask, ...
                 y_num, x_num);
 
+            spikeTimesByUnit = RFmapping_group_spike_times(spikeTimes, spikeClusters, unitPool);
             RFmap = cell(unitNum, 1);
             parfor k = 1:unitNum
-                u = unitPool(k);
-                s = spikeTimes(spikeClusters == u);
+                s = spikeTimesByUnit{k};
                 trialSpikeCounts = RFmapping_trial_spike_counts(s, ...
                     VisStim.periods(:, 1), VSTimeWindow, nbins);
                 spatialSpikeCounts = full( ...
@@ -269,51 +261,44 @@ function RFmapping_core(params)
                 fprintf('done %d out of %d\n', k, unitNum);
             end
 
-            unitsSpikeCounts = zeros(unitNum, y_num, x_num, nbins);
-
-            for k = 1:unitNum
-                unitsSpikeCounts(k, :, :, :) = RFmap{k}.(lumName).OnSet;
-            end
-
-            unitsSpikeCountsJson = struct;
-            unitsSpikeCountsJson.unitsSpikeCounts = unitsSpikeCounts;
-            unitsSpikeCountsJson.unitsSpikeCountsSize = size(unitsSpikeCounts);
-            unitsSpikeCountsJson.unitPool = unitPool;
-            unitsSpikeCountsJson.xPositions = xPositionsForJson;
-            unitsSpikeCountsJson.yPositions = yPositions;
-            unitsSpikeCountsJson.VSTimeWindow = VSTimeWindow;
-            unitsSpikeCountsJson.timeBinWidthMs = timeBinWidthMs;
-            unitsSpikeCountsJson.timeBinEdges = linspace(VSTimeWindow(1), VSTimeWindow(2), nbins + 1);
-            unitsSpikeCountsJson.isVerticalBar = isVerticalBar;
-            unitsSpikeCountsJson.responseUnits = 'spike_count';
-            unitsSpikeCountsJson.responseNormalization = 'none';
-            unitsSpikeCountsJson.occupancyTimeSec = occupancyTimeSec;
+            rfmapMetadata = struct;
+            rfmapMetadata.format = 'rfmap';
+            rfmapMetadata.formatVersion = 2;
+            rfmapMetadata.storage = 'indexed_npz';
+            rfmapMetadata.unitArrayKeyPattern = 'unit_{unit_id}';
+            rfmapMetadata.unitArrayAxes = {'y', 'x', 'time'};
+            rfmapMetadata.unitsSpikeCountsSize = [unitNum, y_num, x_num, nbins];
+            rfmapMetadata.VSTimeWindow = VSTimeWindow;
+            rfmapMetadata.timeBinWidthMs = timeBinWidthMs;
+            rfmapMetadata.isVerticalBar = isVerticalBar;
+            rfmapMetadata.responseUnits = 'spike_count';
+            rfmapMetadata.responseNormalization = 'none';
             if isVerticalBar
-                unitsSpikeCountsJson.stimulusGeometry = 'vertical_bar_full_height';
-                unitsSpikeCountsJson.eventDefinition = ...
+                rfmapMetadata.stimulusGeometry = 'vertical_bar_full_height';
+                rfmapMetadata.eventDefinition = ...
                     ['trial_onset_for_each_covering_', barColor, '_bar'];
-                unitsSpikeCountsJson.pixelTimingSource = ...
+                rfmapMetadata.pixelTimingSource = ...
                     'on_list_times_trial_onsets_selected_by_renderer_footprint';
-                unitsSpikeCountsJson.spatialAggregation = ...
+                rfmapMetadata.spatialAggregation = ...
                     'binary_final_bin_trial_coverage';
-                unitsSpikeCountsJson.barWidthHandling = 'pooled';
-                unitsSpikeCountsJson.mapInterpretation = ...
+                rfmapMetadata.barWidthHandling = 'pooled';
+                rfmapMetadata.mapInterpretation = ...
                     'coverage_conditioned_not_deconvolved';
-                unitsSpikeCountsJson.barBinWidthDeg = barCoverage.binWidthDeg;
-                unitsSpikeCountsJson.pixelsPerBarBin = barCoverage.pixelsPerBin;
-                unitsSpikeCountsJson.nativePixelWidthDeg = screenDeg / screenWidthPix;
-                unitsSpikeCountsJson.barWidthsDeg = barCoverage.barWidthsDeg;
-                unitsSpikeCountsJson.barWidthsPix = barCoverage.barWidthsPix;
-                unitsSpikeCountsJson.barWidthTrialCount = ...
+                rfmapMetadata.barBinWidthDeg = barCoverage.binWidthDeg;
+                rfmapMetadata.pixelsPerBarBin = barCoverage.pixelsPerBin;
+                rfmapMetadata.nativePixelWidthDeg = screenDeg / screenWidthPix;
+                rfmapMetadata.barWidthsDeg = barCoverage.barWidthsDeg;
+                rfmapMetadata.barWidthsPix = barCoverage.barWidthsPix;
+                rfmapMetadata.barWidthTrialCount = ...
                     barCoverage.barWidthTrialCount;
-                unitsSpikeCountsJson.barHeightPix = screenHeightPix;
-                unitsSpikeCountsJson.screenSizePix = [screenWidthPix, screenHeightPix];
-                unitsSpikeCountsJson.screenWidthDeg = screenDeg;
-                unitsSpikeCountsJson.nativePixelTrialCount = ...
+                rfmapMetadata.barHeightPix = screenHeightPix;
+                rfmapMetadata.screenSizePix = [screenWidthPix, screenHeightPix];
+                rfmapMetadata.screenWidthDeg = screenDeg;
+                rfmapMetadata.nativePixelTrialCount = ...
                     barCoverage.nativePixelTrialCount;
-                unitsSpikeCountsJson.nativePixelExposureSec = ...
+                rfmapMetadata.nativePixelExposureSec = ...
                     barCoverage.nativePixelExposureSec;
-                unitsSpikeCountsJson.nativePixelExposureDefinition = ...
+                rfmapMetadata.nativePixelExposureDefinition = ...
                     'sum_of_qualifying_trial_durations';
                 countByBin = permute(reshape( ...
                     barCoverage.nativePixelTrialCount, ...
@@ -321,52 +306,56 @@ function RFmapping_core(params)
                 exposureByBin = permute(reshape( ...
                     barCoverage.nativePixelExposureSec, ...
                     barCoverage.pixelsPerBin, []), [2 1]);
-                unitsSpikeCountsJson.meanNativePixelTrialCountByBin = ...
+                rfmapMetadata.meanNativePixelTrialCountByBin = ...
                     reshape(mean(countByBin, 2), 1, []);
-                unitsSpikeCountsJson.nativePixelTrialCountRangeByBin = ...
+                rfmapMetadata.nativePixelTrialCountRangeByBin = ...
                     [min(countByBin, [], 2), max(countByBin, [], 2)];
-                unitsSpikeCountsJson.meanNativePixelExposureSecByBin = ...
+                rfmapMetadata.meanNativePixelExposureSecByBin = ...
                     reshape(mean(exposureByBin, 2), 1, []);
-                unitsSpikeCountsJson.nativePixelExposureSecRangeByBin = ...
+                rfmapMetadata.nativePixelExposureSecRangeByBin = ...
                     [min(exposureByBin, [], 2), max(exposureByBin, [], 2)];
             end
             
-            % validate the data for json file output
-            assert(length(xPositionsForJson) == size(unitsSpikeCounts, 3));
+            % Validate the shared spatial axes before writing unit entries.
+            assert(length(xPositionsForFile) == x_num);
             assert(isequal(size(occupancyTimeSec), [y_num, x_num]));
 
             if exist(save_dir, 'dir') ~= 7
                 mkdir(save_dir);
             end
-            jsonText = jsonencode(unitsSpikeCountsJson);
             if isVerticalBar
-                jsonFileName = sprintf( ...
+                rfmapFileName = sprintf( ...
                     'regular_unitsSpikeCounts_%s_vertical_bar_pooled_bin%gdeg%s%s', ...
                     sessionID, barBinWidthDeg, lumSuffix, fileExtension);
             elseif isBackgroundMoving
                 if isFineResolution
-                    jsonFileName = ['egocentric_unitsSpikeCounts_', sessionID, lumSuffix, fileExtension];
+                    rfmapFileName = ['egocentric_unitsSpikeCounts_', sessionID, lumSuffix, fileExtension];
                 else
-                    jsonFileName = ['egocentric_30_unitsSpikeCounts_', sessionID, lumSuffix, fileExtension];
+                    rfmapFileName = ['egocentric_30_unitsSpikeCounts_', sessionID, lumSuffix, fileExtension];
                 end
             elseif isRotation
                 if isFineResolution
-                    jsonFileName = ['rotation_unitsSpikeCounts_', sessionID, lumSuffix, fileExtension];
+                    rfmapFileName = ['rotation_unitsSpikeCounts_', sessionID, lumSuffix, fileExtension];
                 else
-                    jsonFileName = ['rotation_30_unitsSpikeCounts_', sessionID, lumSuffix, fileExtension];
+                    rfmapFileName = ['rotation_30_unitsSpikeCounts_', sessionID, lumSuffix, fileExtension];
                 end
             elseif isAllocentricPixelBins
                 if isFineResolution
-                    jsonFileName = ['allocentric_pixelbins_unitsSpikeCounts_', sessionID, lumSuffix, fileExtension];
+                    rfmapFileName = ['allocentric_pixelbins_unitsSpikeCounts_', sessionID, lumSuffix, fileExtension];
                 else
-                    jsonFileName = ['allocentric_pixelbins_30_unitsSpikeCounts_', sessionID, lumSuffix, fileExtension];
+                    rfmapFileName = ['allocentric_pixelbins_30_unitsSpikeCounts_', sessionID, lumSuffix, fileExtension];
                 end
             else
-                jsonFileName = ['regular_unitsSpikeCounts_', sessionID, lumSuffix, fileExtension];
+                rfmapFileName = ['regular_unitsSpikeCounts_', sessionID, lumSuffix, fileExtension];
             end
-            fid = fopen(fullfile(save_dir, jsonFileName), 'w');
-            fprintf(fid, '%s', jsonText);
-            fclose(fid);
+            rfmapPath = fullfile(save_dir, rfmapFileName);
+            WriteRfmap(rfmapPath, rfmapMetadata, ...
+                unitPool, xPositionsForFile, yPositions, ...
+                linspace(VSTimeWindow(1), VSTimeWindow(2), nbins + 1), ...
+                occupancyTimeSec, RFmap, lumName);
+            if params.runRfDetection
+                RFmapping_run_python(rfmapPath, probe, params);
+            end
 
         
             if ~isVerticalBar && ~isBackgroundMoving && ~isRotation && ...
@@ -394,4 +383,54 @@ function RFmapping_core(params)
                 isVerticalBar, barBinWidthDeg, isPixelByPixelAnalysis, lumName, lumSuffix);
         end
     end
+end
+
+function WriteRfmap(fileName, metadata, unitPool, xPositions, yPositions, ...
+        timeBinEdges, occupancyTimeSec, RFmap, lumName)
+    % NPZ schema: metadata is UTF-8 JSON in a uint8 NPY array; shared arrays
+    % have their field names as keys. unit_<ID> stores float64 [y, x, time].
+    % unitPool defines display order; ZIP indexes each unit independently.
+    outputStream = java.io.BufferedOutputStream(java.io.FileOutputStream(fileName));
+    archive = java.util.zip.ZipOutputStream(outputStream);
+    archiveCleanup = onCleanup(@() archive.close());
+    archive.setLevel(6);
+
+    metadataBytes = unicode2native(jsonencode(metadata), 'UTF-8');
+    WriteNpyEntry(archive, 'metadata', metadataBytes, '|u1', numel(metadataBytes));
+    WriteNpyEntry(archive, 'unitPool', int64(unitPool), '<i8', numel(unitPool));
+    WriteNpyEntry(archive, 'xPositions', xPositions, '<f8', numel(xPositions));
+    WriteNpyEntry(archive, 'yPositions', yPositions, '<f8', numel(yPositions));
+    WriteNpyEntry(archive, 'timeBinEdges', timeBinEdges, '<f8', numel(timeBinEdges));
+    WriteNpyEntry(archive, 'occupancyTimeSec', occupancyTimeSec, '<f8', ...
+        metadata.unitsSpikeCountsSize(2:3));
+
+    for k = 1:numel(unitPool)
+        WriteNpyEntry(archive, sprintf('unit_%d', unitPool(k)), ...
+            RFmap{k}.(lumName).OnSet, '<f8', metadata.unitsSpikeCountsSize(2:4));
+    end
+    archive.close();
+end
+
+function WriteNpyEntry(archive, key, values, dtype, shape)
+    % NPY 1.0 preserves MATLAB column order and explicit singleton dimensions.
+    % Numeric payloads are little-endian on the supported MATLAB platforms.
+    shapeText = sprintf('%d, ', shape);
+    header = sprintf( ...
+        '{''descr'': ''%s'', ''fortran_order'': True, ''shape'': (%s), }', ...
+        dtype, shapeText);
+    paddingLength = mod(-(10 + numel(header) + 1), 64);
+    header = [header, repmat(' ', 1, paddingLength), newline];
+    prefix = [uint8([147, double('NUMPY'), 1, 0]), ...
+        typecast(uint16(numel(header)), 'uint8'), uint8(header)];
+
+    archive.putNextEntry(java.util.zip.ZipEntry([key, '.npy']));
+    archive.write(typecast(prefix, 'int8'), 0, numel(prefix));
+    % Bound MATLAB-to-Java copies when a fine-resolution unit is large.
+    elementsPerChunk = 131072;
+    for first = 1:elementsPerChunk:numel(values)
+        last = min(first + elementsPerChunk - 1, numel(values));
+        bytes = typecast(values(first:last), 'int8');
+        archive.write(bytes, 0, numel(bytes));
+    end
+    archive.closeEntry();
 end
