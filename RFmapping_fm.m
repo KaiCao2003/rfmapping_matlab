@@ -5,8 +5,7 @@ function RFmapping_fm
     params.isFineResolution = false;
     params.saveinjson = false;
 
-    % matlab.ipynb exports data/rf_pose_cw.mat, with trial angles in degrees
-    % and eye XY in Motive units. adc_spike_time.npy uses the same ADC clock.
+    % The trial-onset pose supplies clockwise HD and headplate XY in VS axes.
     params.base_dir = '/mnt/senzailab/Kai/#Recording/m24/';
     params.date = '261103';
     params.sessionList = "10";

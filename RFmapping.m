@@ -57,8 +57,7 @@ function RFmapping
     assert(sum([params.isBackgroundMoving, params.isAllocentricPixelBins, params.isRotation]) <= 1, ...
     'No more than one of the flags can be true');
     
-    % Sign of the displayed background offset. Passive head rotation uses
-    % the measured clockwise Motive HD and eye geometry in rf_pose_cw.mat.
+    % Sign of the displayed background offset. Passive rotation uses VS minus onset HD.
     params.rotationOffsetSign = +1;
 
     windowWidthMs = diff(params.VSTimeWindow) * 1000;

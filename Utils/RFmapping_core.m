@@ -86,7 +86,7 @@ function RFmapping_core(params)
         % load([fbasename '_Trials.mat']);
         trials = load(trials_data_mat).trials;
         if isRotation
-            pose = RFmapping_load_cw_pose(base_dir, sessionID, trials);
+            pose = RFmapping_load_cw_pose(base_dir, sessionID, trials, false);
             trials_time = [pose.trialOnset; pose.trialOnset(end) + pose.trialDuration(end)];
             rfRoot = 'data/rfmapping_cw';
         else

@@ -1,5 +1,5 @@
 function RFmapping_core_fm(params)
-% ON RF mapping from the clockwise HD and eye geometry at each ADC onset.
+% ON RF mapping from headplate XY and clockwise HD at each ADC onset.
 
     onlyReadGoodUnits = params.onlyReadGoodUnits;
     isFineResolution = params.isFineResolution;
@@ -52,7 +52,7 @@ function RFmapping_core_fm(params)
 
         trials_data_mat = [base_dir, date, '.mat'];
         trials = load(trials_data_mat).trials;
-        pose = RFmapping_load_cw_pose(base_dir, sessionID, trials);
+        pose = RFmapping_load_cw_pose(base_dir, sessionID, trials, true);
         pulseNum = numel(trials);
         VisStim = struct;
         VisStim.periods = [pose.trialOnset, pose.trialOnset + pose.trialDuration];
