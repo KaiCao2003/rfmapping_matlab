@@ -1,5 +1,5 @@
 function RFmapping_core_fm(params)
-% ON RF mapping with per-trial free-moving XY and calibrated pixel HD.
+% ON RF mapping from the clockwise HD and eye geometry at each ADC onset.
 
     onlyReadGoodUnits = params.onlyReadGoodUnits;
     isFineResolution = params.isFineResolution;
@@ -35,9 +35,7 @@ function RFmapping_core_fm(params)
     end
 
 
-    mapPrefix = 'regular';
-
-    mapSuffix = 'free_moving';
+    mapKind = 'free_moving';
 
 
     % Extract stimulus timing.
@@ -53,61 +51,46 @@ function RFmapping_core_fm(params)
         base_dir = [params.base_dir, date, '/', sessionID, '/'];
 
         trials_data_mat = [base_dir, date, '.mat'];
-        trials_mat_adc = [base_dir, 'data/on_list_times.npy'];
-
         trials = load(trials_data_mat).trials;
-        trials_time = readNPY(trials_mat_adc);
-        % One XY position and calibrated pixel HD offset per trial.
-        hdOffsetPix = readNPY([base_dir, 'data/hd_trials_times.npy']);
-        positionXYMm = readNPY([base_dir, 'data/position_trials_time.npy']);
-        calibration = readJson([base_dir, date, '.calib']);
-        screenRadiusMm = calibration.screen_diamter / 2;
-
-        pulseNum = length(trials_time) - 1;
+        pose = RFmapping_load_cw_pose(base_dir, sessionID, trials);
+        pulseNum = numel(trials);
         VisStim = struct;
-        VisStim.periods = [trials_time(1:pulseNum), trials_time(2:pulseNum+1)];
-        VisStim.duration = VisStim.periods(:,2) - VisStim.periods(:,1);
-
-        % RF angles run opposite to world XY; bearing uses world angles.
-        zeroDeg = calibration.screen_center;
-        hdWorldDeg = hdOffsetPix / pxPerDeg + zeroDeg;
-        stimCenterDeg = [trials(1:pulseNum).Square_PositionX].';
-        stimWidthDeg = [trials(1:pulseNum).Square_Size].';
-        egoLeftDeg = -bearing(positionXYMm(:, 1), positionXYMm(:, 2), ...
-            screenRadiusMm, hdWorldDeg, ...
-            zeroDeg - (stimCenterDeg - 0.5 * stimWidthDeg));
-        egoRightDeg = -bearing(positionXYMm(:, 1), positionXYMm(:, 2), ...
-            screenRadiusMm, hdWorldDeg, ...
-            zeroDeg - (stimCenterDeg + 0.5 * stimWidthDeg));
-        % Midpoint and width of the transformed horizontal interval.
-        egoWidthDeg = mod(egoRightDeg - egoLeftDeg, 360);
-        egoDeg = egoLeftDeg + 0.5 * egoWidthDeg;
-        VisStim.PosX = (egoDeg + screenCenterDeg) * pxPerDeg;
+        VisStim.periods = [pose.trialOnset, pose.trialOnset + pose.trialDuration];
+        VisStim.duration = pose.trialDuration;
+        VisStim.PosX = (pose.egoCenterDeg + screenCenterDeg) * pxPerDeg;
         VisStim.PosY = [trials(1:pulseNum).Square_PositionY].';
         VisStim.Lum = [trials(1:pulseNum).Square_Luminance].';
 
-        SqDeg = trials(1).Square_Size;
-        squareWidthPix = egoWidthDeg * pxPerDeg;
+        squareWidthPix = pose.egoWidthDeg * pxPerDeg;
         xPositions = 0:(screenWidthPix - 1);
         yPositions = unique(VisStim.PosY);
 
-        x_num = length(xPositions);
         y_num = length(yPositions);
-        trialSpatialMask = RFmapping_trial_spatial_mask(VisStim, ...
+        pixelMask = RFmapping_trial_spatial_mask(VisStim, ...
             xPositions, yPositions, true, ...
             false, squareWidthPix, [], screenWidthPix, 1);
-        if ~isFineResolution
-            regularXNum = total_deg / SqDeg;
-            pixelsPerRegularBin = screenWidthPix / regularXNum;
-            trialSpatialMask = RFmapping_coarsen_trial_spatial_mask( ...
-                trialSpatialMask, y_num, x_num, pixelsPerRegularBin);
-            x_num = regularXNum;
-            xPositionsForJson = -total_deg / 2 + SqDeg / 2 + ...
-                (0:(regularXNum - 1)) * SqDeg;
-        else
+        coveredTrials = full(any(pixelMask, 2));
+        pixelMask = pixelMask(coveredTrials, :);
+        onsets = VisStim.periods(coveredTrials, 1);
+        pixelPresentations = full(sum(pixelMask, 1)).';
+        pixelsPerBin = 32;
+        if isFineResolution
+            x_num = screenWidthPix;
             xPositionsForJson = xPositions;
+            rawCountMask = pixelMask;
+            rateTimeBins = 1;
+        else
+            x_num = screenWidthPix / pixelsPerBin;
+            binWidthDeg = total_deg / x_num;
+            xPositionsForJson = -total_deg / 2 + ((0:x_num-1) + 0.5) * binWidthDeg;
+            % The raw-count export counts a covering trial once per spatial bin.
+            rawCountMask = RFmapping_coarsen_trial_spatial_mask( ...
+                pixelMask, y_num, screenWidthPix, pixelsPerBin);
+            rateTimeBins = nbins;
         end
-        occupancyTimeSec = reshape(VisStim.duration.' * trialSpatialMask, ...
+        occupancyTimeSec = reshape(VisStim.duration(coveredTrials).' * rawCountMask, ...
+            y_num, x_num);
+        stimulusPresentationCounts = reshape(full(sum(rawCountMask, 1)), ...
             y_num, x_num);
 
         for probe = probelist
@@ -118,7 +101,8 @@ function RFmapping_core_fm(params)
             clusterKSLabelFile = [kilosort_folder, 'cluster_KSLabel.tsv'];
             spikeClustersFile = [kilosort_folder, 'spike_clusters.npy'];
             spikeTimesFile = [base_dir, 'data/probe', probe, '/adc_spike_time.npy'];
-            save_dir = [base_dir, 'data/rfmapping/', unitSelectionFolder, '/', timeFolder, '/Probe', probe, '/'];
+            save_dir = fullfile(base_dir, 'data/rfmapping_cw', unitSelectionFolder, ...
+                timeFolder, ['Probe', probe], mapKind);
 
             [spikeTimes, spikeClusters, clusterIds, clusterKSLabels] = ReadSpikeData( ...
                 spikeTimesFile, spikeClustersFile, clusterKSLabelFile);
@@ -131,26 +115,33 @@ function RFmapping_core_fm(params)
             end
 
             unitNum = size(unitPool, 1);
-
+            spikeTimesByUnit = RFmapping_group_spike_times(spikeTimes, spikeClusters, unitPool);
             unitsSpikeCounts = zeros(unitNum, y_num, x_num, nbins);
+            unitsRateHz = zeros(unitNum, y_num, x_num, rateTimeBins);
             parfor k = 1:unitNum
-                u = unitPool(k);
-                s = spikeTimes(spikeClusters == u);
-                trialSpikeCounts = RFmapping_trial_spike_counts(s, ...
-                    VisStim.periods(:, 1), VSTimeWindow, nbins);
-                spatialSpikeCounts = full( ...
-                    trialSpatialMask.' * trialSpikeCounts);
+                trialSpikeCounts = sparse(RFmapping_trial_spike_counts( ...
+                    spikeTimesByUnit{k}, onsets, VSTimeWindow, nbins));
+                spatialSpikeCounts = full(rawCountMask.' * trialSpikeCounts);
                 unitsSpikeCounts(k, :, :, :) = reshape(spatialSpikeCounts, ...
                     1, y_num, x_num, nbins);
+                if isFineResolution
+                    rateHz = sum(spatialSpikeCounts, 2) ./ (pixelPresentations * diff(VSTimeWindow));
+                else
+                    pixelCounts = full(pixelMask.' * trialSpikeCounts);
+                    pixelHz = pixelCounts ./ (pixelPresentations * (timeBinWidthMs / 1000));
+                    % Normalize each pixel before giving observed pixels equal spatial weight.
+                    rateHz = mean(reshape(pixelHz, y_num, pixelsPerBin, x_num, nbins), 2, 'omitnan');
+                end
+                unitsRateHz(k, :, :, :) = reshape(rateHz, 1, y_num, x_num, rateTimeBins);
                 fprintf('done %d out of %d\n', k, unitNum);
             end
 
-            % Rows x columns x units, shared by CSV and PDF.
-            rfMaps = flip(permute(sum(unitsSpikeCounts, 4), [2 3 1]), 1);
+            % Rows x columns x units, in Hz for both CSV and PDF.
+            rfMaps = flip(permute(mean(unitsRateHz, 4), [2 3 1]), 1);
 
             unitsSpikeCountsJson = struct;
             unitsSpikeCountsJson.unitsSpikeCounts = unitsSpikeCounts;
-            unitsSpikeCountsJson.unitsSpikeCountsSize = size(unitsSpikeCounts);
+            unitsSpikeCountsJson.unitsSpikeCountsSize = [unitNum, y_num, x_num, nbins];
             unitsSpikeCountsJson.unitPool = unitPool;
             unitsSpikeCountsJson.xPositions = xPositionsForJson;
             unitsSpikeCountsJson.yPositions = yPositions;
@@ -160,6 +151,9 @@ function RFmapping_core_fm(params)
             unitsSpikeCountsJson.responseUnits = 'spike_count';
             unitsSpikeCountsJson.responseNormalization = 'none';
             unitsSpikeCountsJson.occupancyTimeSec = occupancyTimeSec;
+            unitsSpikeCountsJson.stimulusPresentationCounts = stimulusPresentationCounts;
+            unitsSpikeCountsJson.rfCoordinateConvention = pose.convention;
+            unitsSpikeCountsJson.calibrationPath = pose.calibrationPath;
 
             % validate the data for json file output
             assert(length(xPositionsForJson) == size(unitsSpikeCounts, 3));
@@ -168,20 +162,31 @@ function RFmapping_core_fm(params)
             if exist(save_dir, 'dir') ~= 7
                 mkdir(save_dir);
             end
-            jsonText = jsonencode(unitsSpikeCountsJson);
-            jsonFileName = [mapPrefix, '_unitsSpikeCounts_', sessionID, ...
-                mapSuffix, fileExtension];
-            fid = fopen(fullfile(save_dir, jsonFileName), 'w');
-            fprintf(fid, '%s', jsonText);
-            fclose(fid);
+            jsonFileName = [mapKind, '_', sessionID, fileExtension];
+            if ~isFineResolution
+                rateSource = unitsSpikeCountsJson;
+                % The RF source schema uses this array key for both counts and declared Hz.
+                rateSource.unitsSpikeCounts = unitsRateHz;
+                rateSource.responseUnits = 'Hz';
+                rateSource.responseNormalization = 'presentation_count_time';
+                rateSource.pixelRateAggregation = 'arithmetic_mean_of_observed_native_pixel_rates';
+                rateSource.pixelsPerBin = pixelsPerBin;
+                rateSource.nativePixelPresentationCounts = reshape(pixelPresentations, y_num, screenWidthPix);
+                rateDir = fullfile(save_dir, 'pixel_mean_hz');
+                if ~isfolder(rateDir)
+                    mkdir(rateDir);
+                end
+                WriteRfSource(fullfile(rateDir, jsonFileName), rateSource);
+                unitsSpikeCountsJson.pixelMeanRateFile = fullfile('pixel_mean_hz', jsonFileName);
+            end
+            WriteRfSource(fullfile(save_dir, jsonFileName), unitsSpikeCountsJson);
 
-            csvFile = fullfile(save_dir, ...
-                [mapPrefix, '_', sessionID, mapSuffix, '.csv']);
+            csvFile = fullfile(save_dir, 'response.csv');
             SaveRfPatternCsv(rfMaps, unitPool, csvFile, total_deg, ...
                 occupancyTimeSec);
 
             % Generate one RF-map PDF per unit.
-            savePdfDir = [save_dir, mapPrefix, mapSuffix];
+            savePdfDir = fullfile(save_dir, 'pdf');
             if exist(savePdfDir, 'dir') ~= 7
                 mkdir(savePdfDir);
             end
@@ -206,21 +211,28 @@ function RFmapping_core_fm(params)
                 end
                 figHeight = polarSize + 2.8;
                 figWidth = leftWidth + polarSize + 4.5;
-                fig = figure('Visible','off','Units','centimeters','Position',[23.336,4.3,figWidth,figHeight]);
+                fig = figure('Visible','off','Units','centimeters', ...
+                    'Position',[23.336,4.3,figWidth,figHeight], 'Color','white', ...
+                    'DefaultAxesColor','white', 'DefaultTextColor','black', ...
+                    'DefaultAxesXColor','black', 'DefaultAxesYColor','black');
 
                 leftAx = axes('Parent',fig,'Units','centimeters', ...
                     'Position',[1.1,1.0 + (polarSize - plotHeight) / 2,leftWidth,plotHeight]);
-                axes(leftAx);
-                PlotColorMap(rf);
+                imagesc(leftAx, rf, 'AlphaData', isfinite(rf));
+                set(leftAx, 'YDir','normal', 'TickDir','out', 'Box','off');
                 leftAx.Toolbar.Visible = 'off';
-                colormap gray;
-                colorbar;
+                % Reserve white for bins with no presentations.
+                colormap(fig, 0.85 * gray(256));
+                rateBar = colorbar(leftAx,'Color','black');
+                rateBar.Units = 'centimeters';
+                rateBar.Position = [leftWidth+1.4, 1.0+polarSize/4, 0.3, polarSize/2];
+                rateBar.Label.String = 'Firing rate (Hz)';
                 if isFineResolution
-                    axis tight;
+                    axis(leftAx,'tight');
                 else
-                    axis image;
+                    axis(leftAx,'image');
                 end
-                title('ON onset RFmap');
+                title(leftAx,'ON onset RFmap');
                 colorLimits = get(leftAx,'CLim');
 
                 polarAx = axes('Parent',fig,'Units','centimeters','Position',[leftWidth+3.2,1.0,polarSize,polarSize]);
@@ -231,6 +243,9 @@ function RFmapping_core_fm(params)
                 nArc = 16;
                 for row = 1:rfRows
                     for col = 1:rfCols
+                        if isnan(rf(row,col))
+                            continue
+                        end
                         thetaCell = linspace(thetaEdges(col), thetaEdges(col + 1), nArc);
                         xPatch = [rEdges(row + 1) .* cos(thetaCell), rEdges(row) .* cos(fliplr(thetaCell))];
                         yPatch = [rEdges(row + 1) .* sin(thetaCell), rEdges(row) .* sin(fliplr(thetaCell))];
@@ -246,13 +261,23 @@ function RFmapping_core_fm(params)
                 title(polarAx,'Polar RFmap');
 
                 sgtitle(sprintf('Unit %d', u));
-                unitPdf = fullfile(savePdfDir, sprintf('%03d_unit_%d.pdf', k, u));
-                exportgraphics(fig, unitPdf, 'ContentType', 'image');
+                unitPdf = fullfile(savePdfDir, sprintf('unit_%d.pdf', u));
+                exportgraphics(fig, unitPdf, 'ContentType', 'image', 'BackgroundColor', 'white');
                 close(fig);
                 fprintf('pdf done %d out of %d\n', k, unitNum);
             end
         end
     end
+end
+
+function WriteRfSource(fileName, source)
+    jsonText = jsonencode(source);
+    stagingFile = tempname(fileparts(fileName));
+    fid = fopen(stagingFile, 'w');
+    cleanup = onCleanup(@() fclose(fid));
+    fprintf(fid, '%s', jsonText);
+    clear cleanup
+    movefile(stagingFile, fileName, 'f');
 end
 
 % Build the csv file for python
@@ -309,6 +334,6 @@ function SaveRfPatternCsv(rfMaps, unitPool, csvFile, total_deg, ...
         occupancy_time_sec, theta_start_deg, theta_end_deg, r_inner, ...
         r_outer, rf_rows, rf_cols, total_deg_col, inner_blank_rows, ...
         polar_plot_radius);
-    T.response_units = repmat("spike_count_in_analysis_window", rowCount, 1);
+    T.response_units = repmat("Hz", rowCount, 1);
     writetable(T, csvFile);
 end

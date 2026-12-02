@@ -1,35 +1,10 @@
 % Build the csv file for python
 
-function SaveRfPatternCsv(RFmap, unitPool, save_dir, total_deg, date, sessionID, ...
-        isBackgroundMoving, isRotation, isAllocentricPixelBins, isFineResolution, ...
+function SaveRfPatternCsv(RFmap, unitPool, save_dir, total_deg, ...
         isVerticalBar, barBinWidthDeg, barCoverage, screenWidthPix, screenHeightPix, ...
-        occupancyTimeSec, lumName, lumSuffix, barColor)
+        occupancyTimeSec, lumName, barColor)
     
-    if isVerticalBar
-        csvFile = fullfile(save_dir, sprintf( ...
-            'regular_%s_vertical_bar_pooled_bin%gdeg%s.csv', ...
-            sessionID, barBinWidthDeg, lumSuffix));
-    elseif isBackgroundMoving
-        if isFineResolution
-            csvFile = fullfile(save_dir, ['egocentric_', sessionID, lumSuffix, '.csv']);
-        else
-            csvFile = fullfile(save_dir, ['egocentric_30_', sessionID, lumSuffix, '.csv']);
-        end
-    elseif isRotation
-        if isFineResolution
-            csvFile = fullfile(save_dir, ['rotation_', sessionID, lumSuffix, '.csv']);
-        else
-            csvFile = fullfile(save_dir, ['rotation_30_', sessionID, lumSuffix, '.csv']);
-        end
-    elseif isAllocentricPixelBins
-        if isFineResolution
-            csvFile = fullfile(save_dir, ['allocentric_pixelbins_', sessionID, lumSuffix, '.csv']);
-        else
-            csvFile = fullfile(save_dir, ['allocentric_pixelbins_30_', sessionID, lumSuffix, '.csv']);
-        end
-    else
-        csvFile = fullfile(save_dir, ['regular_', sessionID, lumSuffix, '.csv']);
-    end
+    csvFile = fullfile(save_dir, 'response.csv');
     csvDir = fileparts(csvFile);
     if exist(csvDir, 'dir') ~= 7
         mkdir(csvDir);

@@ -1,33 +1,7 @@
 function SaveRfPatternPdf(RFmap, unitPool, unitNum, save_dir, total_deg, ...
-        isBackgroundMoving, isRotation, isAllocentricPixelBins, isFineResolution, ...
-        isVerticalBar, barBinWidthDeg, isPixelByPixelAnalysis, lumName, lumSuffix)
+        isFineResolution, isVerticalBar, barBinWidthDeg, isPixelByPixelAnalysis, lumName)
    % Gen PDF from here
-    if isVerticalBar
-        savePdfDir = sprintf('%sregular_vertical_bar_pooled_bin%gdeg', ...
-            save_dir, barBinWidthDeg);
-    elseif isBackgroundMoving
-%%%%%egocentric%%%%%
-        if isFineResolution
-            savePdfDir = [save_dir, 'egocentric'];
-        else
-            savePdfDir = [save_dir, 'egocentric_30'];
-        end
-%%%%%egocentric%%%%%
-    elseif isRotation
-        if isFineResolution
-            savePdfDir = [save_dir, 'rotation'];
-        else
-            savePdfDir = [save_dir, 'rotation_30'];
-        end
-    elseif isAllocentricPixelBins
-        if isFineResolution
-            savePdfDir = [save_dir, 'allocentric_pixelbins'];
-        else
-            savePdfDir = [save_dir, 'allocentric_pixelbins_30'];
-        end
-    else
-        savePdfDir = [save_dir, 'regular'];
-    end
+    savePdfDir = fullfile(save_dir, 'pdf');
     if exist(savePdfDir, 'dir') ~= 7
         mkdir(savePdfDir);
     end
@@ -59,7 +33,10 @@ function SaveRfPatternPdf(RFmap, unitPool, unitNum, save_dir, total_deg, ...
             figHeight = polarSize + 2.8;
             figWidth = leftWidth + polarSize + 4.5;
         end
-        fig = figure('Visible','off','Units','centimeters','Position',[23.336,4.3,figWidth,figHeight]);
+        fig = figure('Visible','off','Units','centimeters', ...
+            'Position',[23.336,4.3,figWidth,figHeight], 'Color','white', ...
+            'DefaultAxesColor','white', 'DefaultTextColor','black', ...
+            'DefaultAxesXColor','black', 'DefaultAxesYColor','black');
 
         leftAx = axes('Parent',fig,'Units','centimeters', ...
             'Position',[1.1,1.0 + (polarSize - plotHeight) / 2,leftWidth,plotHeight]);
@@ -67,7 +44,7 @@ function SaveRfPatternPdf(RFmap, unitPool, unitNum, save_dir, total_deg, ...
         PlotColorMap(rf);
         leftAx.Toolbar.Visible = 'off';
         colormap gray;
-        colorbar;
+        colorbar('Color','black');
         if isVerticalBar || (isPixelByPixelAnalysis && isFineResolution)
 %%%%%egocentric%%%%%
             axis tight;
@@ -111,8 +88,8 @@ function SaveRfPatternPdf(RFmap, unitPool, unitNum, save_dir, total_deg, ...
         else
             sgtitle(sprintf('Unit %d', u));
         end
-        unitPdf = fullfile(savePdfDir, sprintf('%03d_unit_%d%s.pdf', k, u, lumSuffix));
-        exportgraphics(fig, unitPdf, 'ContentType', 'image');
+        unitPdf = fullfile(savePdfDir, sprintf('unit_%d.pdf', u));
+        exportgraphics(fig, unitPdf, 'ContentType', 'image', 'BackgroundColor', 'white');
         close(fig);
         fprintf('pdf done %d out of %d\n', k, unitNum);
     end
