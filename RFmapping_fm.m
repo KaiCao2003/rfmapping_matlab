@@ -5,7 +5,7 @@ function RFmapping_fm
     params.isFineResolution = false;
     params.saveinjson = false;
 
-    % The trial-onset pose supplies clockwise HD and headplate XY in VS axes.
+    % Use per-trial HD and centered XY from the session NPY files.
     params.base_dir = '/mnt/senzailab/Kai/#Recording/m24/';
     params.date = '261103';
     params.sessionList = "10";

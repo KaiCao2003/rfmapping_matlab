@@ -85,12 +85,13 @@ function RFmapping_core(params)
 
         % load([fbasename '_Trials.mat']);
         trials = load(trials_data_mat).trials;
+        trials_time = readNPY(trials_mat_adc);
         if isRotation
-            pose = RFmapping_load_cw_pose(base_dir, sessionID, trials, false);
-            trials_time = [pose.trialOnset; pose.trialOnset(end) + pose.trialDuration(end)];
+            pose = RFmapping_npy_geometry(fullfile(base_dir, 'data'), trials, ...
+                trials_time, pxPerDeg, '');
+            trials_time = trials_time(:);
             rfRoot = 'data/rfmapping_cw';
         else
-            trials_time = readNPY(trials_mat_adc);
             rfRoot = 'data/rfmapping';
         end
         fullHeightBar = isVerticalBar || (isfield(params, 'fullHeightBarSessions') && ...
@@ -306,7 +307,7 @@ function RFmapping_core(params)
             rfmapMetadata.total_deg = total_deg;
             if isRotation
                 rfmapMetadata.rfCoordinateConvention = pose.convention;
-                rfmapMetadata.calibrationPath = pose.calibrationPath;
+                rfmapMetadata.hdToClockwiseSign = pose.hdToClockwiseSign;
             else
                 rfmapMetadata.rotationOffsetSign = rotationOffsetSign;
             end

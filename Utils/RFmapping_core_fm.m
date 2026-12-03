@@ -1,5 +1,5 @@
 function RFmapping_core_fm(params)
-% ON RF mapping from headplate XY and clockwise HD at each ADC onset.
+% ON RF mapping from the saved position and head direction at each trial onset.
 
     onlyReadGoodUnits = params.onlyReadGoodUnits;
     isFineResolution = params.isFineResolution;
@@ -56,11 +56,16 @@ function RFmapping_core_fm(params)
 
         trials_data_mat = [base_dir, date, '.mat'];
         trials = load(trials_data_mat).trials;
-        pose = RFmapping_load_cw_pose(base_dir, sessionID, trials, true);
+        dataDir = fullfile(base_dir, 'data');
+        trialEdges = readNPY(fullfile(dataDir, 'on_list_times.npy'));
+        calibrationFile = fullfile(base_dir, [date '.calib']);
+        pose = RFmapping_npy_geometry(dataDir, trials, trialEdges, pxPerDeg, ...
+            calibrationFile);
+        trialEdges = trialEdges(:);
         pulseNum = numel(trials);
         VisStim = struct;
-        VisStim.periods = [pose.trialOnset, pose.trialOnset + pose.trialDuration];
-        VisStim.duration = pose.trialDuration;
+        VisStim.periods = [trialEdges(1:end-1), trialEdges(2:end)];
+        VisStim.duration = diff(trialEdges);
         VisStim.PosX = (pose.egoCenterDeg + screenCenterDeg) * pxPerDeg;
         VisStim.PosY = [trials(1:pulseNum).Square_PositionY].';
         VisStim.Lum = [trials(1:pulseNum).Square_Luminance].';
@@ -170,7 +175,8 @@ function RFmapping_core_fm(params)
             unitsSpikeCountsJson.occupancyTimeSec = occupancyTimeSec;
             unitsSpikeCountsJson.stimulusPresentationCounts = stimulusPresentationCounts;
             unitsSpikeCountsJson.rfCoordinateConvention = pose.convention;
-            unitsSpikeCountsJson.calibrationPath = pose.calibrationPath;
+            unitsSpikeCountsJson.hdToClockwiseSign = pose.hdToClockwiseSign;
+            unitsSpikeCountsJson.calibrationPath = char(java.io.File(calibrationFile).getCanonicalPath());
 
             % validate the data for json file output
             assert(length(xPositionsForJson) == size(unitsSpikeCounts, 3));

@@ -1,6 +1,6 @@
 function report = rerun_all_rfmapping(action)
 % Run on hhw9l84. Use rerun_all_rfmapping("check") to inspect jobs without writing.
-% The recording tree receives the usual RF outputs. Alternate ADC/pose inputs live outside it.
+% The recording tree receives the usual RF outputs. Prepared ADC boundaries live outside it.
 arguments
     action (1,1) string {mustBeMember(action, ["run","check"])} = "run"
 end
@@ -90,9 +90,13 @@ for d = 1:size(days,1)
         extra = fullfile(prepared,mouse,sessionID,'data');
         trialsFile = fullfile(raw,[date '.mat']);
         trials = load(trialsFile,'trials').trials;
-        timeFile = selectInput(data,extra,'on_list_times.npy');
-        poseFile = selectInput(data,extra,'rf_pose_cw.mat');
-        timeIssue = "missing ADC stimulus times";
+        timeFile = fullfile(extra,'on_list_times.npy');
+        useView = isfile(timeFile);
+        if ~useView
+            timeFile = fullfile(data,'on_list_times.npy');
+        end
+        edges = [];
+        timeIssue = "missing on_list_times.npy";
         if isfile(timeFile)
             edges = readNPY(timeFile);
             if numel(edges) == numel(trials)+1 && all(isfinite(edges(:))) && all(diff(edges(:)) > 0)
@@ -101,29 +105,22 @@ for d = 1:size(days,1)
                 timeIssue = "ADC clock must have one ordered onset per trial plus the final end";
             end
         end
-        poseIssue = "missing measured trial-onset HD";
-        fmIssue = poseIssue;
-        if isfile(poseFile)
-            poseRoot = fileparts(fileparts(poseFile));
-            poseIssue = checkPose(poseRoot,sessionID,trials,false);
-            fmIssue = poseIssue;
-            if ismember(n,fmNumbers) && poseIssue == ""
-                fmIssue = checkPose(poseRoot,sessionID,trials,true);
-            end
-        end
+        pxPerDeg = p.screenWidthPix / p.screenDeg;
+        rotateIssue = checkGeometry(data,trials,edges,timeIssue,pxPerDeg,'',p.lum);
         if ismember(n,fmNumbers)
+            calib = fullfile(raw,[date '.calib']);
+            fmIssue = checkGeometry(data,trials,edges,timeIssue,pxPerDeg,calib,p.lum);
             modes = ["regular","rotate","fm"];
-            issues = [timeIssue,poseIssue,fmIssue];
+            issues = [timeIssue,rotateIssue,fmIssue];
         else
             modes = ["regular","rotate"];
-            issues = [timeIssue,poseIssue];
+            issues = [timeIssue,rotateIssue];
         end
         % The standard two-bottom-row RF detector requires at least two stimulus heights.
         p.runRfDetection = numel(unique([trials.Square_PositionY])) >= 2;
-        useView = isfile(fullfile(extra,'on_list_times.npy')) || isfile(fullfile(extra,'rf_pose_cw.mat'));
         p.base_dir = [fullfile(recordings,mouse) '/'];
         if action == "run" && useView
-            makeInputView(viewRoot,mouse,date,sessionID,raw,probes,timeFile,poseFile);
+            makeInputView(viewRoot,mouse,date,sessionID,raw,probes,timeFile);
             p.base_dir = [fullfile(viewRoot,mouse) '/'];
         end
         p.date = date;
@@ -172,19 +169,20 @@ disp(groupsummary(report,{'Mode','Status'}));
 disp(report(ismember(report.Status,["blocked","failed"]),:));
 end
 
-function file = selectInput(data,extra,name)
-file = fullfile(extra,name);
-if ~isfile(file)
-    file = fullfile(data,name);
+function issue = checkGeometry(data,trials,edges,timeIssue,pxPerDeg,calib,lum)
+files = string(fullfile(data,'hd_trials_times.npy'));
+if ~isempty(calib)
+    files = [files,fullfile(data,'position_trials_time.npy'),string(calib)];
 end
+[~,names,exts] = fileparts(files(~isfile(files)));
+issue = strjoin([timeIssue(timeIssue ~= ""), "missing " + names + exts], "; ");
+if issue ~= ""
+    return
 end
-
-function issue = checkPose(root,id,trials,useHeadXY)
-issue = "";
 try
-    pose = RFmapping_load_cw_pose(root,id,trials,useHeadXY);
-    if ~any(isfinite(pose.egoCenterDeg) & pose.stimulusLuminance == 1)
-        issue = "no usable onset pose during a white stimulus";
+    geometry = RFmapping_npy_geometry(data,trials,edges,pxPerDeg,calib);
+    if ~any(isfinite(geometry.egoCenterDeg(:)) & [trials.Square_Luminance].' == lum)
+        issue = "no usable onset measurement for the selected luminance";
     end
 catch err
     issue = string(err.message);
@@ -203,20 +201,29 @@ if ~isempty(missing)
 end
 end
 
-function makeInputView(root,mouse,date,id,raw,probes,timeFile,poseFile)
-% The cores read and write below a single base_dir. Link measured inputs and direct
-% every output to the recording's real folder while leaving its timing/pose files intact.
+function makeInputView(root,mouse,date,id,raw,probes,timeFile)
+% The cores read below a single base_dir. Use the prepared ADC boundaries
+% together with the recording's original VS, spike, HD and position files.
 target = fullfile(root,mouse,date,id);
 dest = fullfile(target,'data');
 mkdir(dest);
 linkFile(fullfile(raw,[date '.mat']),fullfile(target,[date '.mat']));
+calib = [date '.calib'];
+if isfile(fullfile(raw,calib))
+    linkFile(fullfile(raw,calib),fullfile(target,calib));
+end
 linkFile(fullfile(raw,'kilosort'),fullfile(target,'kilosort'));
 for probe = probes
     item = ['probe' probe];
     linkFile(fullfile(raw,'data',item),fullfile(dest,item));
 end
 linkFile(timeFile,fullfile(dest,'on_list_times.npy'));
-linkFile(poseFile,fullfile(dest,'rf_pose_cw.mat'));
+for name = ["hd_trials_times.npy","position_trials_time.npy"]
+    source = fullfile(raw,'data',name);
+    if isfile(source)
+        linkFile(source,fullfile(dest,name));
+    end
+end
 for item = ["rfmapping","rfmapping_cw","tc_comparison"]
     linkFile(fullfile(raw,'data',item),fullfile(dest,item));
 end
