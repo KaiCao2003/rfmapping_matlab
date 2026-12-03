@@ -1,96 +1,29 @@
-function SaveRfPatternPdf(RFmap, unitPool, unitNum, save_dir, total_deg, ...
-        isFineResolution, isVerticalBar, barBinWidthDeg, isPixelByPixelAnalysis, lumName)
-   % Gen PDF from here
-    savePdfDir = fullfile(save_dir, 'pdf');
-    if exist(savePdfDir, 'dir') ~= 7
-        mkdir(savePdfDir);
+function SaveRfPatternPdf(saveDir, xCenterDeg, yCenterDeg, screenWidthPix, ...
+        screenHeightPix, screenDeg, singletonSizeDeg, fullHeightBar, lumName, params)
+    % response.csv already contains the exact displayed counts or rates per unit.
+    pythonExecutable = '/home/kai/.virtualenvs/rfmapping/bin/python';
+    if isfield(params, 'rfPythonExecutable')
+        pythonExecutable = params.rfPythonExecutable;
     end
-
-    parfor k = 1:unitNum
-
-        u = unitPool(k);
-        rf = flipud(sum(RFmap{k}.(lumName).OnSet, 3));
-        [rfRows, rfCols] = size(rf);
-        if isVerticalBar || (isPixelByPixelAnalysis && isFineResolution)
-%%%%%egocentric%%%%%
-            plotHeight = 3;
-            leftWidth = 16;
-            innerBlankRows = 4;
-            polarPadRows = 1;
-            polarPlotRadius = innerBlankRows + rfRows + polarPadRows;
-            polarSize = 9;
-            figHeight = polarSize + 2.8;
-            figWidth = leftWidth + polarSize + 4.5;
-%%%%%egocentric%%%%%
-        else
-            plotHeight = 8;
-            innerBlankRows = 4;
-            binSize = plotHeight / rfRows;
-            leftWidth = plotHeight * rfCols / rfRows;
-            polarPadRows = 1;
-            polarPlotRadius = innerBlankRows + rfRows + polarPadRows;
-            polarSize = 2 * polarPlotRadius * binSize;
-            figHeight = polarSize + 2.8;
-            figWidth = leftWidth + polarSize + 4.5;
-        end
-        fig = figure('Visible','off','Units','centimeters', ...
-            'Position',[23.336,4.3,figWidth,figHeight], 'Color','white', ...
-            'DefaultAxesColor','white', 'DefaultTextColor','black', ...
-            'DefaultAxesXColor','black', 'DefaultAxesYColor','black');
-
-        leftAx = axes('Parent',fig,'Units','centimeters', ...
-            'Position',[1.1,1.0 + (polarSize - plotHeight) / 2,leftWidth,plotHeight]);
-        axes(leftAx);
-        PlotColorMap(rf);
-        leftAx.Toolbar.Visible = 'off';
-        colormap gray;
-        colorbar('Color','black');
-        if isVerticalBar || (isPixelByPixelAnalysis && isFineResolution)
-%%%%%egocentric%%%%%
-            axis tight;
-%%%%%egocentric%%%%%
-        else
-            axis image;
-        end
-        if isVerticalBar
-            title(['Bar ', lumName, ' trial-onset RFmap (spike count)']);
-        else
-            title([lumName, ' onset RFmap']);
-        end
-        colorLimits = get(leftAx,'CLim');
-
-        polarAx = axes('Parent',fig,'Units','centimeters','Position',[leftWidth+3.2,1.0,polarSize,polarSize]);
-        polarAx.Toolbar.Visible = 'off';
-        hold(polarAx,'on');
-        thetaEdges = deg2rad(linspace(90 + total_deg/2, 90 - total_deg/2, rfCols + 1));
-        rEdges = innerBlankRows:(innerBlankRows + rfRows);
-        outerRadius = innerBlankRows + rfRows;
-        nArc = 16;
-        for row = 1:rfRows
-            for col = 1:rfCols
-                thetaCell = linspace(thetaEdges(col), thetaEdges(col + 1), nArc);
-                xPatch = [rEdges(row + 1) .* cos(thetaCell), rEdges(row) .* cos(fliplr(thetaCell))];
-                yPatch = [rEdges(row + 1) .* sin(thetaCell), rEdges(row) .* sin(fliplr(thetaCell))];
-                patch(polarAx,'XData',xPatch,'YData',yPatch,'CData',rf(row,col), ...
-                    'FaceColor','flat','EdgeColor','none');
-            end
-        end
-        axis(polarAx,'equal');
-        axis(polarAx,'off');
-        xlim(polarAx,[-polarPlotRadius polarPlotRadius]);
-        ylim(polarAx,[-polarPlotRadius polarPlotRadius]);
-        set(polarAx,'CLim',colorLimits);
-        title(polarAx,'Polar RFmap');
-
-        if isVerticalBar
-            sgtitle(sprintf('Unit %d | pooled vertical bars | %g deg bins', ...
-                u, barBinWidthDeg));
-        else
-            sgtitle(sprintf('Unit %d', u));
-        end
-        unitPdf = fullfile(savePdfDir, sprintf('unit_%d.pdf', u));
-        exportgraphics(fig, unitPdf, 'ContentType', 'image', 'BackgroundColor', 'white');
-        close(fig);
-        fprintf('pdf done %d out of %d\n', k, unitNum);
+    renderer = fullfile(fileparts(mfilename('fullpath')), 'RFmapping_render_pdfs.py');
+    parts = {pythonExecutable, '-B', renderer, fullfile(saveDir, 'response.csv'), ...
+        fullfile(saveDir, 'pdf'), ['--x-deg=' joinDegrees(xCenterDeg)], ...
+        ['--y-deg=' joinDegrees(yCenterDeg)], '--screen-width-px', num2str(screenWidthPix), ...
+        '--screen-height-px', num2str(screenHeightPix), '--screen-deg', num2str(screenDeg), ...
+        '--singleton-size-deg', num2str(singletonSizeDeg), '--lum', lumName};
+    if fullHeightBar
+        parts{end+1} = '--full-height';
     end
+    parts = cellfun(@shellQuote, parts, 'UniformOutput', false);
+    status = system(strjoin(parts, ' '), '-echo');
+    assert(status == 0, 'RFmapping:PdfExportFailed', 'PDF rendering failed for %s.', saveDir);
+end
+
+function text = joinDegrees(values)
+    text = char(strjoin(compose('%.17g', values(:)), ','));
+end
+
+function value = shellQuote(value)
+    q = char(39);
+    value = [q strrep(char(value), q, [q '"' q '"' q]) q];
 end

@@ -43,6 +43,8 @@ function RFmapping
     params.probelist = 'A';
 
     params.sessionList = [7];
+    params.fullHeightBarSessions = [3 10]; % Bar-stimulus sessions on this recording day.
+    params.rotationBinCount = 30; % Set to 120 for a separate 3-degree rotate map.
 
     % VS time window in seconds, relative to stimulus onset.
     % 

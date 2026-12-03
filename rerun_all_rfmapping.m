@@ -25,6 +25,7 @@ p.isFineResolution = false;
 p.isUseRealCoordinate = true;
 p.barBinWidthDeg = 3;
 p.rotationOffsetSign = 1;
+p.rotationBinCount = 30; % 120 writes separate rotation_120 maps.
 p.saveinjson = false;
 p.rfPythonExecutable = '/home/kai/.virtualenvs/rfmapping/bin/python';
 p.rfPythonScript = '/home/kai/Developer/rfmapping/locate_rf.py';
@@ -41,35 +42,35 @@ p.rfWrapX = true;
 p.rfPlotWorkers = 8;
 p.lum = 1;
 
-% Mouse, date, RF stimulus sessions, free-moving subset, recorded probes.
+% Mouse, date, RF stimulus sessions, free-moving subset, fixed full-height bar subset, recorded probes.
 days = {
-    'm14', '260609', [2 3], [], 'AB';
-    'm14', '260615', [2 3], [], 'AB';
-    'm15', '260624', [2 3], [], 'AB';
-    'm15', '260625', [2 3 4], [], 'AB';
-    'm15', '260630', [2 3 4], [], 'AB';
-    'm15', '260701', [1 2 3 4], [], 'AB';
-    'm15', '260714', [2 3], [], 'AB';
-    'm15', '260716', [2 3 4], [], 'AB';
-    'm19', '260820', [2 3 4 5], 2, 'A';
-    'm19', '260821', [2 3 4 5 6], 6, 'A';
-    'm19', '260824', [2 3 4 5], [], 'A';
-    'm19', '260827', [1 2 3 5 7 10], 10, 'A';
-    'm19', '260831', 1, [], 'A';
-    'm20', '260917', 1, [], 'A';
-    'm20', '260918', [1 2 3 5 7 10], 10, 'A';
-    'm20', '260921', [1 2 3 5 7 10], 10, 'A';
-    'm20', '260922', [1 3], 3, 'A';
-    'm21', '261006', [2 3 4 6 10], 10, 'A';
-    'm21', '261007', [1 2], [], 'A';
-    'm22', '261008', [1 2 3 5 7 10], 10, 'A';
-    'm22', '261009', 1, [], 'A';
-    'm22', '261015', 1, [], 'A';
-    'm22', '261019', 1, [], 'A';
-    'm23', '261015', [1 2 3 5 7 10], 10, 'A';
-    'm23', '261019', 1, [], 'A';
-    'm24', '261103', [1 2 3 5 7 10], 10, 'A';
-    'm24', '261104', [1 2 3 5 7 9], 9, 'A';
+    'm14', '260609', [2 3], [], [], 'AB';
+    'm14', '260615', [2 3], [], [], 'AB';
+    'm15', '260624', [2 3], [], [], 'AB';
+    'm15', '260625', [2 3 4], [], [], 'AB';
+    'm15', '260630', [2 3 4], [], [], 'AB';
+    'm15', '260701', [1 2 3 4], [], [], 'AB';
+    'm15', '260714', [2 3], [], [], 'AB';
+    'm15', '260716', [2 3 4], [], [], 'AB';
+    'm19', '260820', [2 3 4 5], 2, 5, 'A';
+    'm19', '260821', [2 3 4 5 6], 6, 5, 'A';
+    'm19', '260824', [2 3 4 5], [], [], 'A';
+    'm19', '260827', [1 2 3 5 7 10], 10, 3, 'A';
+    'm19', '260831', 1, [], [], 'A';
+    'm20', '260917', 1, [], [], 'A';
+    'm20', '260918', [1 2 3 5 7 10], 10, 3, 'A';
+    'm20', '260921', [1 2 3 5 7 10], 10, 3, 'A';
+    'm20', '260922', [1 3], 3, [], 'A';
+    'm21', '261006', [2 3 4 6 10], 10, 4, 'A';
+    'm21', '261007', [1 2], [], [], 'A';
+    'm22', '261008', [1 2 3 5 7 10], 10, 3, 'A';
+    'm22', '261009', 1, [], [], 'A';
+    'm22', '261015', 1, [], [], 'A';
+    'm22', '261019', 1, [], [], 'A';
+    'm23', '261015', [1 2 3 5 7 10], 10, 3, 'A';
+    'm23', '261019', 1, [], [], 'A';
+    'm24', '261103', [1 2 3 5 7 10], 10, 3, 'A';
+    'm24', '261104', [1 2 3 5 7 9], 9, 3, 'A';
 };
 vars = {'Mouse','Session','Probe','Mode','Status','Detail'};
 report = table('Size',[0 numel(vars)],'VariableTypes',repmat("string",1,numel(vars)),'VariableNames',vars);
@@ -80,7 +81,8 @@ if action == "run"
     cleanup = onCleanup(@() system(sprintf('find -P "%s" -depth -delete',viewRoot)));
 end
 for d = 1:size(days,1)
-    [mouse, date, sessionNumbers, fmNumbers, probes] = days{d,:};
+    [mouse, date, sessionNumbers, fmNumbers, fixedBarNumbers, probes] = days{d,:};
+    p.fullHeightBarSessions = [fmNumbers, fixedBarNumbers];
     for n = sessionNumbers
         sessionID = sprintf('%s_%d',date,n);
         raw = fullfile(recordings,mouse,date,sessionID);

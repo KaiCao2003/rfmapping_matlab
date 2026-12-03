@@ -1,7 +1,7 @@
 function RFmapping_fm
     params.onlyReadGoodUnits = true;
 
-    % Free-moving RF: native pixels when true, square-size bins when false.
+    % Free-moving RF: native pixels when true, 30 azimuth bins when false.
     params.isFineResolution = false;
     params.saveinjson = false;
 
@@ -9,6 +9,7 @@ function RFmapping_fm
     params.base_dir = '/mnt/senzailab/Kai/#Recording/m24/';
     params.date = '261103';
     params.sessionList = "10";
+    params.fullHeightBarSessions = 10;
     params.probelist = 'A';
 
     % Time relative to stimulus onset, in seconds.
@@ -18,6 +19,8 @@ function RFmapping_fm
 
     params.total_deg = 360;
     params.screenWidthPix = 960;
+    params.screenHeightPix = 240;
+    params.rfPythonExecutable = '/home/kai/.virtualenvs/rfmapping/bin/python';
     params.screenDeg = 360;
 
     addpath(fullfile(fileparts(mfilename('fullpath')), 'Utils'));

@@ -9,6 +9,10 @@ function RFmapping_core_fm(params)
 
     total_deg = params.total_deg;
     screenWidthPix = params.screenWidthPix;
+    screenHeightPix = 240; % Height of the original cylinder stimulus texture.
+    if isfield(params, 'screenHeightPix')
+        screenHeightPix = params.screenHeightPix;
+    end
     screenDeg = params.screenDeg;
 
     VSTimeWindow = params.VSTimeWindow;
@@ -66,6 +70,10 @@ function RFmapping_core_fm(params)
         yPositions = unique(VisStim.PosY);
 
         y_num = length(yPositions);
+        fullHeightBar = isscalar(yPositions); % Historical FM protocol uses full-height bars.
+        if isfield(params, 'fullHeightBarSessions')
+            fullHeightBar = fullHeightBar && ismember(str2double(session_raw), params.fullHeightBarSessions);
+        end
         pixelMask = RFmapping_trial_spatial_mask(VisStim, ...
             xPositions, yPositions, true, ...
             false, squareWidthPix, [], screenWidthPix, 1);
@@ -144,6 +152,15 @@ function RFmapping_core_fm(params)
             unitsSpikeCountsJson.unitsSpikeCountsSize = [unitNum, y_num, x_num, nbins];
             unitsSpikeCountsJson.unitPool = unitPool;
             unitsSpikeCountsJson.xPositions = xPositionsForJson;
+            unitsSpikeCountsJson.screenWidthPix = screenWidthPix;
+            unitsSpikeCountsJson.screenHeightPix = screenHeightPix;
+            unitsSpikeCountsJson.screenDeg = screenDeg;
+            unitsSpikeCountsJson.fullHeightBar = fullHeightBar;
+            if isFineResolution
+                unitsSpikeCountsJson.xCoordinateUnits = 'pixel_index';
+            else
+                unitsSpikeCountsJson.xCoordinateUnits = 'degrees';
+            end
             unitsSpikeCountsJson.yPositions = yPositions;
             unitsSpikeCountsJson.VSTimeWindow = VSTimeWindow;
             unitsSpikeCountsJson.timeBinWidthMs = timeBinWidthMs;
@@ -185,87 +202,12 @@ function RFmapping_core_fm(params)
             SaveRfPatternCsv(rfMaps, unitPool, csvFile, total_deg, ...
                 occupancyTimeSec);
 
-            % Generate one RF-map PDF per unit.
-            savePdfDir = fullfile(save_dir, 'pdf');
-            if exist(savePdfDir, 'dir') ~= 7
-                mkdir(savePdfDir);
+            xCenterDeg = xPositionsForJson;
+            if isFineResolution
+                xCenterDeg = (xCenterDeg + 0.5) / pxPerDeg - screenCenterDeg;
             end
-
-            parfor k = 1:unitNum
-
-                u = unitPool(k);
-                rf = rfMaps(:, :, k);
-                [rfRows, rfCols] = size(rf);
-                innerBlankRows = 4;
-                polarPadRows = 1;
-                polarPlotRadius = innerBlankRows + rfRows + polarPadRows;
-                if isFineResolution
-                    plotHeight = 3;
-                    leftWidth = 16;
-                    polarSize = 9;
-                else
-                    leftWidth = 16;
-                    binSize = leftWidth / rfCols;
-                    plotHeight = rfRows * binSize;
-                    polarSize = 2 * polarPlotRadius * binSize;
-                end
-                figHeight = polarSize + 2.8;
-                figWidth = leftWidth + polarSize + 4.5;
-                fig = figure('Visible','off','Units','centimeters', ...
-                    'Position',[23.336,4.3,figWidth,figHeight], 'Color','white', ...
-                    'DefaultAxesColor','white', 'DefaultTextColor','black', ...
-                    'DefaultAxesXColor','black', 'DefaultAxesYColor','black');
-
-                leftAx = axes('Parent',fig,'Units','centimeters', ...
-                    'Position',[1.1,1.0 + (polarSize - plotHeight) / 2,leftWidth,plotHeight]);
-                imagesc(leftAx, rf, 'AlphaData', isfinite(rf));
-                set(leftAx, 'YDir','normal', 'TickDir','out', 'Box','off');
-                leftAx.Toolbar.Visible = 'off';
-                % Reserve white for bins with no presentations.
-                colormap(fig, 0.85 * gray(256));
-                rateBar = colorbar(leftAx,'Color','black');
-                rateBar.Units = 'centimeters';
-                rateBar.Position = [leftWidth+1.4, 1.0+polarSize/4, 0.3, polarSize/2];
-                rateBar.Label.String = 'Firing rate (Hz)';
-                if isFineResolution
-                    axis(leftAx,'tight');
-                else
-                    axis(leftAx,'image');
-                end
-                title(leftAx,'ON onset RFmap');
-                colorLimits = get(leftAx,'CLim');
-
-                polarAx = axes('Parent',fig,'Units','centimeters','Position',[leftWidth+3.2,1.0,polarSize,polarSize]);
-                polarAx.Toolbar.Visible = 'off';
-                hold(polarAx,'on');
-                thetaEdges = deg2rad(linspace(90 + total_deg/2, 90 - total_deg/2, rfCols + 1));
-                rEdges = innerBlankRows:(innerBlankRows + rfRows);
-                nArc = 16;
-                for row = 1:rfRows
-                    for col = 1:rfCols
-                        if isnan(rf(row,col))
-                            continue
-                        end
-                        thetaCell = linspace(thetaEdges(col), thetaEdges(col + 1), nArc);
-                        xPatch = [rEdges(row + 1) .* cos(thetaCell), rEdges(row) .* cos(fliplr(thetaCell))];
-                        yPatch = [rEdges(row + 1) .* sin(thetaCell), rEdges(row) .* sin(fliplr(thetaCell))];
-                        patch(polarAx,'XData',xPatch,'YData',yPatch,'CData',rf(row,col), ...
-                            'FaceColor','flat','EdgeColor','none');
-                    end
-                end
-                axis(polarAx,'equal');
-                axis(polarAx,'off');
-                xlim(polarAx,[-polarPlotRadius polarPlotRadius]);
-                ylim(polarAx,[-polarPlotRadius polarPlotRadius]);
-                set(polarAx,'CLim',colorLimits);
-                title(polarAx,'Polar RFmap');
-
-                sgtitle(sprintf('Unit %d', u));
-                unitPdf = fullfile(savePdfDir, sprintf('unit_%d.pdf', u));
-                exportgraphics(fig, unitPdf, 'ContentType', 'image', 'BackgroundColor', 'white');
-                close(fig);
-                fprintf('pdf done %d out of %d\n', k, unitNum);
-            end
+            SaveRfPatternPdf(save_dir, xCenterDeg, yPositions, screenWidthPix, ...
+                screenHeightPix, screenDeg, trials(1).Square_Size, fullHeightBar, 'ON', params);
         end
     end
 end

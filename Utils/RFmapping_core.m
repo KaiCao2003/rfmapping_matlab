@@ -64,7 +64,7 @@ function RFmapping_core(params)
     pxPerDeg = screenWidthPix / screenDeg;
     screenCenterDeg = screenDeg / 2;
     
-    mapKind = RFmapping_map_kind(params);
+    [mapKind, rotationBinCount] = RFmapping_map_kind(params);
 
     % Extract stim timing
 
@@ -92,6 +92,12 @@ function RFmapping_core(params)
         else
             trials_time = readNPY(trials_mat_adc);
             rfRoot = 'data/rfmapping';
+        end
+        fullHeightBar = isVerticalBar || (isfield(params, 'fullHeightBarSessions') && ...
+            ismember(session_raw, params.fullHeightBarSessions));
+        if fullHeightBar
+            assert(all([trials.Square_PositionY] == 0), ...
+                'Full-height bar recordings must have a single centered Y position.');
         end
         barCoverage = [];
         if isVerticalBar
@@ -238,13 +244,20 @@ function RFmapping_core(params)
                     screenWidthPix, lum);
 
                 if isPixelByPixelAnalysis && ~isFineResolution
-                    regularXNum = total_deg / SqDeg;
+                    if isRotation
+                        % Trial widths set coverage; the output grid is fixed for the session.
+                        regularXNum = rotationBinCount;
+                        binWidthDeg = total_deg / regularXNum;
+                    else
+                        binWidthDeg = SqDeg;
+                        regularXNum = total_deg / binWidthDeg;
+                    end
                     pixelsPerRegularBin = screenWidthPix / regularXNum;
                     trialSpatialMask = RFmapping_coarsen_trial_spatial_mask( ...
                         trialSpatialMask, y_num, x_num, pixelsPerRegularBin);
                     x_num = regularXNum;
-                    xPositionsForFile = -total_deg / 2 + SqDeg / 2 + ...
-                        (0:(regularXNum - 1)) * SqDeg;
+                    xPositionsForFile = -total_deg / 2 + ...
+                        ((0:(regularXNum - 1)) + 0.5) * binWidthDeg;
                 else
                     xPositionsForFile = xPositions;
                 end
@@ -287,6 +300,8 @@ function RFmapping_core(params)
             rfmapMetadata.isFineResolution = isFineResolution;
             rfmapMetadata.isUseRealCoordinate = isUseRealCoordinate;
             rfmapMetadata.screenWidthPix = screenWidthPix;
+            rfmapMetadata.screenHeightPix = screenHeightPix;
+            rfmapMetadata.fullHeightBar = fullHeightBar;
             rfmapMetadata.screenDeg = screenDeg;
             rfmapMetadata.total_deg = total_deg;
             if isRotation
@@ -379,9 +394,15 @@ function RFmapping_core(params)
         %%%%%egocentric%%%%%
         
         
-            SaveRfPatternPdf(RFmap, unitPool, unitNum, save_dir, total_deg, ...
-                isFineResolution, isVerticalBar, barBinWidthDeg, ...
-                isPixelByPixelAnalysis, lumName);
+            xCenterDeg = xPositionsForFile;
+            if isFineResolution && (isRotation || isBackgroundMoving)
+                % Native pixel index k covers the interval [k, k+1) on the screen.
+                xCenterDeg = (xCenterDeg + 0.5) / pxPerDeg - screenCenterDeg;
+            elseif isFineResolution && isAllocentricPixelBins
+                xCenterDeg = xCenterDeg + 0.5 / pxPerDeg;
+            end
+            SaveRfPatternPdf(save_dir, xCenterDeg, yPositions, screenWidthPix, ...
+                screenHeightPix, screenDeg, SqDeg, fullHeightBar, lumName, params);
         end
     end
 end
