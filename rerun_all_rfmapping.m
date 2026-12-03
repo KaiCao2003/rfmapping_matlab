@@ -108,17 +108,17 @@ for d = 1:size(days,1)
             end
         end
         pxPerDeg = p.screenWidthPix / p.screenDeg;
-        modes = "rotate";
-        issues = checkGeometry(data,trials,edges,timeIssue,pxPerDeg,'',p.lum);
-        if scope == "all"
-            modes = ["regular",modes];
-            issues = [timeIssue,issues];
-        end
+        rotateIssue = checkGeometry(data,trials,edges,timeIssue,pxPerDeg,'',p.lum);
         if ismember(n,fmNumbers)
             calib = fullfile(raw,[date '.calib']);
-            modes(end+1) = "fm";
-            issues(end+1) = checkGeometry(data,trials,edges,timeIssue,pxPerDeg,calib,p.lum);
+            fmIssue = checkGeometry(data,trials,edges,timeIssue,pxPerDeg,calib,p.lum);
+            modes = ["regular","rotate","fm"];
+            issues = [timeIssue,rotateIssue,fmIssue];
+        else
+            modes = ["regular","rotate"];
+            issues = [timeIssue,rotateIssue];
         end
+        selectedModeIndices = find(scope == "all" | modes ~= "regular");
         % The standard two-bottom-row RF detector requires at least two stimulus heights.
         p.runRfDetection = numel(unique([trials.Square_PositionY])) >= 2;
         p.base_dir = [fullfile(recordings,mouse) '/'];
@@ -130,7 +130,7 @@ for d = 1:size(days,1)
         for probe = probes
             spikeIssue = checkSpikes(raw,n,probe);
             p.probelist = probe;
-            for j = 1:numel(modes)
+            for j = selectedModeIndices
                 mode = modes(j);
                 reasons = [spikeIssue,issues(j)];
                 issue = strjoin(reasons(reasons ~= ""), "; ");
