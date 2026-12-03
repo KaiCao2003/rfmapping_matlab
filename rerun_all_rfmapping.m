@@ -1,8 +1,10 @@
-function report = rerun_all_rfmapping(action)
-% Run on hhw9l84. Use rerun_all_rfmapping("check") to inspect jobs without writing.
-% The recording tree receives the usual RF outputs. Prepared ADC boundaries live outside it.
+function report = rerun_all_rfmapping(action, scope)
+% On hhw9l84, the default run overwrites matching rotate and FM outputs.
+% Use rerun_all_rfmapping("check") to preview, or pass "all" as the second
+% argument to include regular for either action.
 arguments
     action (1,1) string {mustBeMember(action, ["run","check"])} = "run"
+    scope (1,1) string {mustBeMember(scope, ["rotate_fm","all"])} = "rotate_fm"
 end
 matlabRoot = '/mnt/ssd4.1/Matlab';
 recordings = '/mnt/senzailab/Kai/#Recording';
@@ -106,15 +108,16 @@ for d = 1:size(days,1)
             end
         end
         pxPerDeg = p.screenWidthPix / p.screenDeg;
-        rotateIssue = checkGeometry(data,trials,edges,timeIssue,pxPerDeg,'',p.lum);
+        modes = "rotate";
+        issues = checkGeometry(data,trials,edges,timeIssue,pxPerDeg,'',p.lum);
+        if scope == "all"
+            modes = ["regular",modes];
+            issues = [timeIssue,issues];
+        end
         if ismember(n,fmNumbers)
             calib = fullfile(raw,[date '.calib']);
-            fmIssue = checkGeometry(data,trials,edges,timeIssue,pxPerDeg,calib,p.lum);
-            modes = ["regular","rotate","fm"];
-            issues = [timeIssue,rotateIssue,fmIssue];
-        else
-            modes = ["regular","rotate"];
-            issues = [timeIssue,rotateIssue];
+            modes(end+1) = "fm";
+            issues(end+1) = checkGeometry(data,trials,edges,timeIssue,pxPerDeg,calib,p.lum);
         end
         % The standard two-bottom-row RF detector requires at least two stimulus heights.
         p.runRfDetection = numel(unique([trials.Square_PositionY])) >= 2;
